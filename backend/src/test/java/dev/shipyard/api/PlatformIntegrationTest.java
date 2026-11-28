@@ -405,17 +405,11 @@ class PlatformIntegrationTest {
 
     @Test
     @Order(13)
-    void showsWorkspaceDiffsForRootAndLaterCommits() throws Exception {
-        List<String> commits = git("rev-list", "--reverse", "HEAD").lines().limit(2).toList();
-        String history = "/api/applications/" + appId + "/workspace/history/";
-
-        String rootDiff = json(mvc.perform(get(history + commits.get(0) + "/diff").param("path", "index.html").session(session))
-                .andExpect(status().isOk()).andReturn()).path("diff").asText();
-        assertThat(rootDiff).contains("new file mode", "+<h1>v1</h1>");
-
-        String nextDiff = json(mvc.perform(get(history + commits.get(1) + "/diff").param("path", "index.html").session(session))
-                .andExpect(status().isOk()).andReturn()).path("diff").asText();
-        assertThat(nextDiff).contains("-<h1>v1</h1>", "+<h1>v2</h1>");
+    void removedEditorApiReturnsNotFound() throws Exception {
+        mvc.perform(get("/api/applications/" + appId + "/workspace").session(session))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/applications/" + appId).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.summary.currentDeployment.number").value(5));
     }
 
     @Test
