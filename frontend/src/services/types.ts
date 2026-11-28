@@ -7,6 +7,9 @@ export type DeploymentStatus =
   | 'CREATED' | 'QUEUED' | 'CLONING' | 'DETECTING' | 'BUILDING' | 'TESTING' | 'DEPLOYING' | 'STARTING' | 'HEALTH_CHECK'
   | 'RUNNING' | 'STOPPING' | 'STOPPED' | 'FAILED' | 'ROLLED_BACK' | 'CANCELLED';
 
+export const isFinishedDeployment = (status: DeploymentStatus) =>
+  status === 'STOPPED' || status === 'ROLLED_BACK' || status === 'FAILED' || status === 'CANCELLED';
+
 export type DeploymentSource = 'MANUAL' | 'WEBHOOK' | 'API' | 'IDE' | 'SCHEDULED' | 'SYSTEM';
 
 export interface WorkspaceEntry {

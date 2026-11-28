@@ -4,7 +4,7 @@ import { AlertDialog, Badge, DataGrid, Icon, OverflowMenu, type DataGridColumn }
 import { useDeployments } from '../../hooks/useDeployments';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { api } from '../../services/api';
-import type { ApplicationDetail, Deployment } from '../../services/types';
+import { isFinishedDeployment, type ApplicationDetail, type Deployment } from '../../services/types';
 import { duration, formatDateTime } from '../../services/format';
 import { DeploymentStatus, isActive } from '../../components/DeploymentStatus';
 import { SourceBadge } from '../../components/SourceBadge';
@@ -14,10 +14,11 @@ import { CommitRef } from '../../components/CommitRef';
 export function DeploymentsTab({ detail }: { detail: ApplicationDetail }) {
   const navigate = useNavigate();
   const a = detail.summary;
-  const { data, loading } = useDeployments(a.id, 200);
+  const { data, loading, reload } = useDeployments(a.id, 200);
   const { run } = useAsyncAction();
   const [rollbackTo, setRollbackTo] = useState<Deployment | null>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Deployment | null>(null);
   const currentId = a.currentDeployment?.id;
 
   const action = (d: Deployment, id: string) => {
@@ -25,6 +26,7 @@ export function DeploymentsTab({ detail }: { detail: ApplicationDetail }) {
     if (id === 'redeploy') run('redeploy', () => api.applications.redeploy(a.id, d.id), (r) => `Deployment #${r.number} queued`);
     if (id === 'rollback') setRollbackTo(d);
     if (id === 'cancel') run('cancel', () => api.applications.cancelDeployment(a.id, d.id), `Deployment #${d.number} cancelled`);
+    if (id === 'delete') setDeleteTarget(d);
     if (id === 'stop') setConfirmStop(true);
     if (id === 'restart') run('restart', () => api.applications.restart(a.id), `${a.name} restarted`);
   };
@@ -55,6 +57,8 @@ export function DeploymentsTab({ detail }: { detail: ApplicationDetail }) {
               { type: 'separator' },
               { id: 'restart', label: 'Restart', icon: <Icon name="refresh" />, disabled: d.id !== currentId },
               { id: 'stop', label: 'Stop', icon: <Icon name="stop" />, disabled: d.id !== currentId || a.status === 'STOPPED', destructive: true },
+              { id: 'delete', label: 'Delete deployment', icon: <Icon name="delete" />, destructive: true,
+                disabled: d.id === currentId || !isFinishedDeployment(d.status) },
             ]}
             onAction={(id) => action(d, id)}
           />
@@ -80,6 +84,20 @@ export function DeploymentsTab({ detail }: { detail: ApplicationDetail }) {
         onRowClick={(d) => navigate(`/applications/${a.id}/deployments/${d.id}`)}
         emptyState="No deployments yet. Use Deploy to start the first one."
       />
+      <AlertDialog open={!!deleteTarget} tone="error" title={`Delete deployment #${deleteTarget?.number}?`} confirmLabel="Delete"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (!target) return;
+          await run('delete', async () => {
+            await api.applications.deleteDeployment(a.id, target.id);
+            reload();
+          }, `Deployment #${target.number} deleted`);
+        }}>
+        This permanently removes the deployment, its logs, and any saved build artifacts. You won’t be able to roll back to it.
+        The current deployment and the application’s persistent data will not be affected.
+      </AlertDialog>
       <AlertDialog open={confirmStop} tone="error" title={`Stop ${a.name}?`} confirmLabel="Stop"
         onCancel={() => setConfirmStop(false)}
         onConfirm={async () => { setConfirmStop(false); await run('stop', () => api.applications.stop(a.id), `${a.name} stopped`); }}>

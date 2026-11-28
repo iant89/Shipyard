@@ -17,7 +17,7 @@ export function DashboardPage() {
   const apps = useApplications();
   const dash = useResource(() => api.dashboard(), [], {
     stream: null,
-    refreshOn: ['DeploymentStatusChanged', 'DeploymentHealthy', 'DeploymentFailed', 'ApplicationUpdated', 'MetricsUpdated'],
+    refreshOn: ['DeploymentStatusChanged', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentDeleted', 'ApplicationUpdated', 'MetricsUpdated'],
   });
   const names = useMemo(() => Object.fromEntries((apps.data ?? []).map((a) => [a.id, a.name])), [apps.data]);
   const d = dash.data;

@@ -5,7 +5,7 @@ type Listener = (event: PlatformEvent) => void;
 /** Event names the server emits (see backend EventTypes). */
 export const EVENT_TYPES = [
   'WebhookReceived', 'WebhookProcessed', 'DeploymentRequested', 'DeploymentStatusChanged', 'BuildStarted', 'BuildLog',
-  'BuildCompleted', 'DeploymentStarted', 'DeploymentLog', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentRolledBack',
+  'BuildCompleted', 'DeploymentStarted', 'DeploymentLog', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentRolledBack', 'DeploymentDeleted',
   'ApplicationStarted', 'ApplicationStopped', 'ApplicationCrashed', 'ApplicationUpdated', 'MetricsUpdated',
 ] as const;
 

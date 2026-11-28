@@ -1,7 +1,7 @@
 import { api } from '../services/api';
 import { useResource } from './useResource';
 
-const DEPLOYMENT_EVENTS = ['DeploymentRequested', 'DeploymentStatusChanged', 'DeploymentStarted', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentRolledBack', 'BuildCompleted'] as const;
+const DEPLOYMENT_EVENTS = ['DeploymentRequested', 'DeploymentStatusChanged', 'DeploymentStarted', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentRolledBack', 'DeploymentDeleted', 'BuildCompleted'] as const;
 
 export function useDeployments(applicationId: string, limit = 50) {
   return useResource(() => api.applications.deployments(applicationId, limit), [applicationId, limit], {

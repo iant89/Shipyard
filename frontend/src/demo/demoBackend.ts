@@ -5,6 +5,7 @@
  * webhooks, rollbacks, live metrics and container logs. Nothing is persisted;
  * reloading the page resets the demo.
  */
+import { isFinishedDeployment } from '../services/types';
 import type { api as realApi, CreateApplicationRequest, ServiceSettings, UpdateApplicationRequest } from '../services/api';
 import type { EventTransport } from '../services/events';
 import { appUrl, isLocalHostname } from '../services/format';
@@ -81,6 +82,8 @@ interface AppState {
   service: ServiceConfig;
   currentId: string | null;
   deployments: Deployment[]; // newest first
+  lastDeploymentNumber: number;
+  deletedDeploymentCommits: Set<string>;
   /** Commits on the configured branch, newest first (what `git log` on the remote would show). */
   branchCommits: CommitInfo[];
   logs: Map<string, { build: LogLine[]; deployment: LogLine[] }>;
@@ -197,7 +200,7 @@ function serviceFor(appId: string, p: Profile, s?: ServiceSettings): ServiceConf
 // ---------------------------------------------------------------- seeding
 
 function newDeployment(a: AppState, source: DeploymentSource, at: number, opts: Partial<Deployment> = {}): Deployment {
-  const number = (a.deployments[0]?.number ?? 0) + 1;
+  const number = ++a.lastDeploymentNumber;
   return {
     id: uid('dep'), applicationId: a.id, number, commitSha: sha(), commitMessage: pick(MESSAGES), commitAuthor: pick(AUTHORS),
     branch: a.branch, source, status: 'QUEUED', buildStatus: 'PENDING', runtimeStatus: 'PENDING', projectType: a.profile.kind,
@@ -229,7 +232,7 @@ function seedApp(name: string, repo: string, profile: Profile, count: number, op
   const a: AppState = {
     id, slug: slugify(name), name, description: opts.description ?? null, status: 'RUNNING', repo, branch: 'main', privateRepo: false,
     autoDeploy: true, autoUpdate: false, autoRollback: true, cancelStaleBuilds: true, profile, service: serviceFor(id, profile), currentId: null,
-    deployments: [], branchCommits: [], logs: new Map(), domains: [], env: opts.env ?? [], webhookEndpoint: sha().slice(0, 40), webhookSecret: sha().slice(0, 64),
+    deployments: [], lastDeploymentNumber: 0, deletedDeploymentCommits: new Set(), branchCommits: [], logs: new Map(), domains: [], env: opts.env ?? [], webhookEndpoint: sha().slice(0, 40), webhookSecret: sha().slice(0, 64),
     deployOnPush: true, webhookEvents: [], metrics: [], queue: [], busy: false, cancelRequested: null, createdAt: iso(created), updatedAt: iso(now() - 40 * MIN),
   };
   opts.domains.forEach((h, i) => a.domains.push({ id: uid('dom'), applicationId: id, hostname: h, tlsEnabled: true, primary: i === 0, createdAt: iso(created) }));
@@ -343,7 +346,7 @@ function seed() {
     for (const a of apps) {
       if (!a.autoUpdate || !a.currentId || a.status === 'STOPPED' || a.busy || a.queue.length) continue;
       const head = a.branchCommits[0];
-      if (head && !a.deployments.some((d) => d.commitSha === head.sha)) requestDeployment(a, 'SCHEDULED', head.sha);
+      if (head && !a.deletedDeploymentCommits.has(head.sha) && !a.deployments.some((d) => d.commitSha === head.sha)) requestDeployment(a, 'SCHEDULED', head.sha);
     }
   }, 90_000);
 
@@ -529,6 +532,7 @@ declare module '../services/types' {
   interface Deployment {
     /** demo only: marks a queued rollback */
     rollbackTarget?: boolean;
+    targetId?: string;
   }
 }
 
@@ -650,7 +654,7 @@ async function runDeployment(a: AppState, d: Deployment) {
 
 async function runRollback(a: AppState, marker: Deployment) {
   // `marker` is a transient queue entry pointing at the real target
-  const target = a.deployments.find((x) => x.id === (marker as Deployment & { targetId?: string }).targetId)!;
+  const target = a.deployments.find((x) => x.id === marker.targetId)!;
   a.deployments = a.deployments.filter((x) => x.id !== marker.id);
   const prevStatus = target.status;
   setAppStatus(a, 'ROLLING_BACK');
@@ -908,7 +912,7 @@ export function createDemoApi(): Api {
       const a: AppState = {
         id, slug, name: body.name || repo.split('/')[1], description: body.description ?? null, status: 'CREATED', repo, branch: body.branch,
         privateRepo: !!body.accessToken, autoDeploy: body.autoDeploy, autoUpdate: !!body.autoUpdate, autoRollback: true, cancelStaleBuilds: true, profile: p,
-        service: serviceFor(id, p, body.service), currentId: null, deployments: [], logs: new Map(),
+        service: serviceFor(id, p, body.service), currentId: null, deployments: [], lastDeploymentNumber: 0, deletedDeploymentCommits: new Set(), logs: new Map(),
         branchCommits: [{ sha: sha(), author: pick(AUTHORS), message: pick(MESSAGES), timestamp: t }],
         domains: body.domains.map((h, i) => ({ id: uid('dom'), applicationId: id, hostname: h.toLowerCase(), tlsEnabled: !isLocalHostname(h), primary: i === 0, createdAt: t })),
         env: body.environment.map((e) => ({ ...e, updatedAt: t })), webhookEndpoint: sha(), webhookSecret: sha() + sha().slice(0, 24),
@@ -1001,7 +1005,7 @@ export function createDemoApi(): Api {
         : a.deployments.find((d) => d.id !== a.currentId && (d.status === 'STOPPED' || d.status === 'ROLLED_BACK'));
       if (!target) throw new DemoError(400, 'No previous deployment to roll back to');
       if (target.id === a.currentId && a.status === 'RUNNING') throw new DemoError(409, `Deployment #${target.number} is already active`);
-      const marker = { ...newDeployment(a, 'MANUAL', now()), id: uid('rb'), rollbackTarget: true, targetId: target.id, number: -1 };
+      const marker = { ...target, id: uid('rb'), rollbackTarget: true, targetId: target.id, number: -1, status: 'QUEUED' as const };
       a.deployments.push(marker); // hidden at the end; removed when processed
       a.queue.push(marker.id);
       void drain(a);
@@ -1023,6 +1027,19 @@ export function createDemoApi(): Api {
     }, 500),
     deployments: (id, limit = 50) => wrap(() => findApp(id).deployments.filter((d) => d.number > 0).slice(0, limit)),
     deployment: (id, dep) => wrap(() => findDeployment(findApp(id), dep)),
+    deleteDeployment: (id, dep) => wrap(() => {
+      const a = findApp(id);
+      const d = findDeployment(a, dep);
+      if (d.id === a.currentId || !isFinishedDeployment(d.status) || a.deployments.some((x) => x.targetId === d.id)) {
+        throw new DemoError(409, 'Cannot delete the current deployment or one with work still in progress');
+      }
+      a.deployments = a.deployments.filter((x) => x.id !== d.id);
+      if (d.commitSha) a.deletedDeploymentCommits.add(d.commitSha);
+      a.logs.delete(d.id);
+      a.webhookEvents.filter((w) => w.deploymentId === d.id).forEach((w) => { w.deploymentId = null; });
+      record('DEPLOYMENT_DELETED', 'DEPLOYMENT', d.id, { application: a.slug, number: d.number });
+      emit('DeploymentDeleted', id, d.id, { number: d.number });
+    }),
     cancelDeployment: (id, dep) => wrap(() => {
       const a = findApp(id);
       const d = findDeployment(a, dep);

@@ -202,6 +202,12 @@ public class ApplicationController {
         return ApplicationViews.deployment(find(id, deploymentId));
     }
 
+    @DeleteMapping("/{id}/deployments/{deploymentId}")
+    ResponseEntity<Void> deleteDeployment(@PathVariable String id, @PathVariable String deploymentId) {
+        deploymentService.delete(id, find(id, deploymentId).id());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/deployments/{deploymentId}/cancel")
     ResponseEntity<Void> cancel(@PathVariable String id, @PathVariable String deploymentId) {
         deploymentService.cancel(id, find(id, deploymentId).id());

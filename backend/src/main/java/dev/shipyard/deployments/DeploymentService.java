@@ -16,12 +16,15 @@ import dev.shipyard.events.EventBus;
 import dev.shipyard.events.EventTypes;
 import dev.shipyard.repositories.GitRepositoryStore;
 import dev.shipyard.runtime.ContainerRuntime;
+import dev.shipyard.storage.StorageLayout;
 import dev.shipyard.webhooks.WebhookEventStore;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Entry point for every deployment trigger. Manual, IDE, webhook, API, scheduled
@@ -46,11 +49,12 @@ public class DeploymentService {
     private final AuditService audit;
     private final WebhookEventStore webhookEvents;
     private final DeploymentWorker worker;
+    private final StorageLayout layout;
 
     public DeploymentService(DeploymentRepository deployments, DeploymentQueue queue, ApplicationRepository applications,
                              ServiceRepository services, GitRepositoryStore repositories, ContainerRuntime runtime,
                              CaddyManager caddy, EventBus events, AuditService audit, WebhookEventStore webhookEvents,
-                             DeploymentWorker worker) {
+                             DeploymentWorker worker, StorageLayout layout) {
         this.deployments = deployments;
         this.queue = queue;
         this.applications = applications;
@@ -62,6 +66,7 @@ public class DeploymentService {
         this.audit = audit;
         this.webhookEvents = webhookEvents;
         this.worker = worker;
+        this.layout = layout;
     }
 
     @Transactional
@@ -153,6 +158,30 @@ public class DeploymentService {
         if (!worker.cancelRunning(applicationId, deploymentId)) {
             throw new ConflictException("Deployment #" + d.number() + " is not queued or running");
         }
+    }
+
+    /** Permanently deletes a finished deployment without affecting the current one. */
+    @Transactional
+    public void delete(String applicationId, String deploymentId) {
+        Deployment d = deployments.deleteFinished(applicationId, deploymentId).orElseThrow(() -> {
+            Deployment existing = deployments.get(deploymentId);
+            if (!existing.applicationId().equals(applicationId)) return new NotFoundException("Deployment not found");
+            return new ConflictException("Cannot delete the current deployment or one with work still in progress");
+        });
+        Application app = applications.get(applicationId);
+        deployments.rememberDeletedCommit(d);
+        webhookEvents.unlinkDeployment(d.id());
+        if (d.containerName() != null) runtime.remove(d.containerName());
+        if (d.imageTag() != null) runtime.removeImage(d.imageTag());
+        StorageLayout.deleteRecursively(layout.deploymentDir(app.id(), d.number()));
+        StorageLayout.deleteRecursively(layout.buildDir(app.id(), d.number()));
+        audit.record(AuditActions.DEPLOYMENT_DELETED, "DEPLOYMENT", d.id(), Map.of("application", app.slug(), "number", d.number()));
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                events.publish(EventTypes.DEPLOYMENT_DELETED, app.id(), d.id(), Map.of("number", d.number()));
+            }
+        });
     }
 
     public void restart(String applicationId) {

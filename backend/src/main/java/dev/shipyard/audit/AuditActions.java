@@ -6,6 +6,7 @@ public final class AuditActions {
     public static final String USER_CREATED_APPLICATION = "USER_CREATED_APPLICATION";
     public static final String APPLICATION_UPDATED = "APPLICATION_UPDATED";
     public static final String APPLICATION_DELETED = "APPLICATION_DELETED";
+    public static final String DEPLOYMENT_DELETED = "DEPLOYMENT_DELETED";
     public static final String DEPLOYMENT_STARTED = "DEPLOYMENT_STARTED";
     public static final String DEPLOYMENT_COMPLETED = "DEPLOYMENT_COMPLETED";
     public static final String DEPLOYMENT_FAILED = "DEPLOYMENT_FAILED";
