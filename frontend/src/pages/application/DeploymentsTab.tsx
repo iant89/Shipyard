@@ -24,6 +24,7 @@ export function DeploymentsTab({ detail }: { detail: ApplicationDetail }) {
   const action = (d: Deployment, id: string) => {
     if (id === 'logs') navigate(`/applications/${a.id}/deployments/${d.id}`);
     if (id === 'redeploy') run('redeploy', () => api.applications.redeploy(a.id, d.id), (r) => `Deployment #${r.number} queued`);
+    if (id === 'rebuild') run('rebuild', () => api.applications.redeploy(a.id, d.id, true), (r) => `Deployment #${r.number} queued without cache`);
     if (id === 'rollback') setRollbackTo(d);
     if (id === 'cancel') run('cancel', () => api.applications.cancelDeployment(a.id, d.id), `Deployment #${d.number} cancelled`);
     if (id === 'delete') setDeleteTarget(d);
@@ -51,6 +52,7 @@ export function DeploymentsTab({ detail }: { detail: ApplicationDetail }) {
             items={[
               { id: 'logs', label: 'View logs', icon: <Icon name="log" /> },
               { id: 'redeploy', label: 'Redeploy this commit', icon: <Icon name="synchronize" />, disabled: !d.commitSha },
+              { id: 'rebuild', label: 'Rebuild without cache', icon: <Icon name="refresh" />, disabled: !d.commitSha },
               { id: 'rollback', label: 'Roll back to this deployment', icon: <Icon name="undo" />,
                 disabled: d.id === currentId || isActive(d.status) || !(d.imageTag || d.projectType === 'STATIC') || d.status === 'FAILED' || d.status === 'CANCELLED' },
               { id: 'cancel', label: 'Cancel', icon: <Icon name="decline" />, disabled: !isActive(d.status) },

@@ -122,6 +122,7 @@ export const api = {
     info: () => get<PlatformInfo>('/api/platform/info'),
     caddy: () => get<{ config: string; status: string }>('/api/platform/caddy'),
     metrics: () => get<{ latest: MetricSample; history: MetricSample[] }>('/api/metrics/host'),
+    clearBuildCache: () => post<void>('/api/platform/build-cache/clear'),
     reloadCaddy: () => post<{ applied: boolean; message: string }>('/api/platform/caddy/reload'),
     version: (refresh = false) => get<PlatformVersion>(`/api/platform/update${refresh ? '?refresh=true' : ''}`),
     /** Undefined when Shipyard was never updated from the UI. Works without a session (the update restarts Shipyard). */
@@ -140,7 +141,7 @@ export const api = {
     create: (body: CreateApplicationRequest) => post<ApplicationDetail>('/api/applications', body),
     update: (id: string, body: UpdateApplicationRequest) => put<ApplicationDetail>(app(id), body),
     remove: (id: string) => del<void>(app(id)),
-    deploy: (id: string, ref?: string) => post<Deployment>(`${app(id)}/deploy`, ref ? { ref } : {}),
+    deploy: (id: string, ref?: string, noCache = false) => post<Deployment>(`${app(id)}/deploy`, { ref, noCache }),
     restart: (id: string) => post<void>(`${app(id)}/restart`),
     /** Console: runs one shell command in the running container. */
     exec: (id: string, command: string, cwd: string | null) => post<ExecResult>(`${app(id)}/exec`, { command, cwd }),
@@ -154,7 +155,7 @@ export const api = {
     deployment: (id: string, deploymentId: string) => get<Deployment>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}`),
     deleteDeployment: (id: string, deploymentId: string) => del<void>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}`),
     cancelDeployment: (id: string, deploymentId: string) => post<void>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}/cancel`),
-    redeploy: (id: string, deploymentId: string) => post<Deployment>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}/redeploy`),
+    redeploy: (id: string, deploymentId: string, noCache = false) => post<Deployment>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}/redeploy`, { noCache }),
     deploymentLogs: (id: string, deploymentId: string, afterBuild = 0, afterDeployment = 0) =>
       get<{ build: LogLine[]; deployment: LogLine[] }>(
         `${app(id)}/deployments/${encodeURIComponent(deploymentId)}/logs?afterBuild=${afterBuild}&afterDeployment=${afterDeployment}`),

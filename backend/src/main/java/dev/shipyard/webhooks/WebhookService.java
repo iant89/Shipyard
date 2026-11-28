@@ -127,7 +127,7 @@ public class WebhookService {
         }
 
         Deployment d = deploymentService.request(new DeploymentService.DeploymentRequest(app.id(), DeploymentSource.WEBHOOK, null,
-                parsed.commitSha(), parsed.branch(), parsed.commitMessage(), parsed.author(), "webhook:" + provider.id().toLowerCase()));
+                parsed.commitSha(), parsed.branch(), parsed.commitMessage(), parsed.author(), "webhook:" + provider.id().toLowerCase(), false));
         eventStore.update(recorded.id(), "QUEUED", d.id(), null);
         audit.record(AuditActions.WEBHOOK_TRIGGERED, "APPLICATION", app.id(),
                 Map.of("commit", parsed.commitSha(), "deployment", d.number(), "delivery", nz(parsed.deliveryId())));

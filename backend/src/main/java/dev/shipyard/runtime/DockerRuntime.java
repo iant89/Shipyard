@@ -80,6 +80,7 @@ public class DockerRuntime implements ContainerRuntime {
     public void build(BuildRequest req, Consumer<String> logSink, CancellationToken cancel) {
         List<String> cmd = new ArrayList<>(List.of(docker(), "build", "--progress=plain", "--pull",
                 "-f", req.dockerfile().toString()));
+        if (req.noCache()) cmd.add("--no-cache");
         if (req.target() != null) cmd.addAll(List.of("--target", req.target()));
         if (req.exportDir() != null) {
             cmd.addAll(List.of("--output", "type=local,dest=" + req.exportDir()));
@@ -94,6 +95,11 @@ public class DockerRuntime implements ContainerRuntime {
         env.put("DOCKER_BUILDKIT", "1");
         ProcessRunner.Result r = ProcessRunner.run(cmd, null, env, BUILD_TIMEOUT, logSink, cancel);
         if (!r.ok()) throw new ProcessRunner.CommandException("docker build failed (exit " + r.exitCode() + ")", r.exitCode());
+    }
+
+    @Override
+    public void clearBuildCache() {
+        ProcessRunner.check(List.of(docker(), "builder", "prune", "--all", "--force"), null, Map.of(), Duration.ofMinutes(5));
     }
 
     @Override

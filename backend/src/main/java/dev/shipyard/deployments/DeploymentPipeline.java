@@ -151,7 +151,7 @@ public class DeploymentPipeline {
             events.publish(EventTypes.BUILD_STARTED, app.id(), d.id(), Map.of("number", d.number()));
             Map<String, String> labels = labels(app, d);
             BuildArtifact artifact = builds.build(new BuildEngine.BuildContext(app.slug(), d.number(), buildRoot, workDir, deploymentDir,
-                    detection, environment.buildEnvironment(app.id()), labels, service.cpuLimit(), service.memoryLimitMb()), out::build, cancel);
+                    detection, environment.buildEnvironment(app.id()), labels, service.cpuLimit(), service.memoryLimitMb(), item.noCache()), out::build, cancel);
             if (detection.testCommand() != null) {
                 transition(d, DeploymentStatus.TESTING);
                 out.info("Tests passed (" + detection.testCommand() + ")");

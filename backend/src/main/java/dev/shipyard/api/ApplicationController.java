@@ -56,7 +56,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api/applications")
 public class ApplicationController {
 
-    public record DeployRequest(String ref, String source) {}
+    public record DeployRequest(String ref, String source, boolean noCache) {}
+    public record RedeployRequest(boolean noCache) {}
     public record RollbackRequest(String deploymentId) {}
     public record EnvRequest(String name, String value, boolean secret) {}
     public record DomainRequest(String hostname, Boolean tlsEnabled, Boolean primary) {}
@@ -144,7 +145,7 @@ public class ApplicationController {
         applications.get(id);
         DeploymentSource source = req != null && "API".equalsIgnoreCase(req.source()) ? DeploymentSource.API : DeploymentSource.MANUAL;
         Deployment d = deploymentService.request(new DeploymentService.DeploymentRequest(id, source, req == null ? null : req.ref(),
-                null, null, null, null, "user"));
+                null, null, null, null, "user", req != null && req.noCache()));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApplicationViews.deployment(d));
     }
 
@@ -215,11 +216,12 @@ public class ApplicationController {
     }
 
     @PostMapping("/{id}/deployments/{deploymentId}/redeploy")
-    ResponseEntity<DeploymentSummary> redeploy(@PathVariable String id, @PathVariable String deploymentId) {
+    ResponseEntity<DeploymentSummary> redeploy(@PathVariable String id, @PathVariable String deploymentId,
+                                                @RequestBody(required = false) RedeployRequest req) {
         Deployment old = find(id, deploymentId);
         if (old.commitSha() == null) throw new IllegalStateException("Deployment #" + old.number() + " has no commit to redeploy");
         Deployment d = deploymentService.request(new DeploymentService.DeploymentRequest(id, DeploymentSource.MANUAL, null,
-                old.commitSha(), old.branch(), old.commitMessage(), old.commitAuthor(), "user"));
+                old.commitSha(), old.branch(), old.commitMessage(), old.commitAuthor(), "user", req != null && req.noCache()));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApplicationViews.deployment(d));
     }
 

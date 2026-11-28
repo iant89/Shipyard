@@ -33,6 +33,9 @@ public interface ContainerRuntime {
     /** Builds an image (or exports a build stage when {@link BuildRequest#exportDir()} is set). */
     void build(BuildRequest request, Consumer<String> log, CancellationToken cancel);
 
+    /** Prunes unused cache on the Docker builder, without removing images or volumes. */
+    void clearBuildCache();
+
     /** Creates a container (not started). Returns the container id. */
     String create(ContainerSpec spec);
 

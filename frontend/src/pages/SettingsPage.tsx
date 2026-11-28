@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Button, Card, DescriptionList, Form, FormGroup, PasswordInput, Page, SegmentedButton, Select, THEMES, type ThemePreference } from '@enterprise-ui/react';
+import { AlertDialog, Button, Card, DescriptionList, Form, FormGroup, PasswordInput, Page, SegmentedButton, Select, THEMES, type ThemePreference } from '@enterprise-ui/react';
 import { api } from '../services/api';
 import { useResource } from '../hooks/useResource';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -16,6 +16,8 @@ export function SettingsPage() {
   const { busy, run } = useAsyncAction();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [confirmClearCache, setConfirmClearCache] = useState(false);
+  const { busy: cacheBusy, run: runCacheAction } = useAsyncAction();
   const { hash } = useLocation();
   useEffect(() => {
     if (hash === '#updates') document.getElementById('updates')?.scrollIntoView({ block: 'start' });
@@ -75,6 +77,21 @@ export function SettingsPage() {
         </Card>
 
         <ShipyardUpdatesCard />
+
+        <Card title="Build cache" subtitle="Manage the shared Docker builder cache on this host.">
+          <Button variant="destructive" loading={cacheBusy === 'clear-build-cache'} onClick={() => setConfirmClearCache(true)}>
+            Clear build cache
+          </Button>
+        </Card>
+        <AlertDialog open={confirmClearCache} tone="warning" title="Clear build cache?" confirmLabel="Clear build cache"
+          onCancel={() => setConfirmClearCache(false)}
+          onConfirm={async () => {
+            setConfirmClearCache(false);
+            await runCacheAction('clear-build-cache', api.platform.clearBuildCache, 'Unused build cache cleared');
+          }}>
+          This removes unused Docker build cache for the entire host, including builds outside Shipyard.
+          Future builds may take longer. Running applications, images, and volumes are not deleted.
+        </AlertDialog>
 
         <Card title="Platform">
           <DescriptionList columns={2} items={[

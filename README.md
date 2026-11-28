@@ -139,6 +139,17 @@ its logs and saved build artifacts, so it can no longer be used for rollback.
 The current deployment is protected even when the application is stopped. Deleting
 an old deployment does not remove the application’s persistent volumes.
 
+### Build cache
+
+Choose **Rebuild without cache** in the Deploy dialog or on a previous deployment
+to skip Docker's layer cache for that build only. Normal builds keep using the
+cache. Plain static files are copied directly, so there is no build cache to bypass.
+Dockerfile cache mounts (`RUN --mount=type=cache`) can still be reused.
+
+Use **Settings → Build cache → Clear build cache** to remove unused cache from the
+shared Docker builder. This can slow future builds, including those outside
+Shipyard, but does not stop apps or delete images or volumes.
+
 ### Persistent volumes
 
 Containers are replaced on every deployment, so anything an application writes

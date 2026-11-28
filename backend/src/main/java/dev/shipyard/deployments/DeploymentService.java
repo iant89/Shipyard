@@ -36,7 +36,7 @@ public class DeploymentService {
 
     /** A request to deploy. {@code ref} is a branch name or commit SHA; null means the configured branch. */
     public record DeploymentRequest(String applicationId, DeploymentSource source, String ref, String commitSha, String branch,
-                                    String commitMessage, String commitAuthor, String triggeredBy) {}
+                                    String commitMessage, String commitAuthor, String triggeredBy, boolean noCache) {}
 
     private final DeploymentRepository deployments;
     private final DeploymentQueue queue;
@@ -98,7 +98,7 @@ public class DeploymentService {
                 null, null, null, req.triggeredBy(), Time.now(), null, null, null);
         deployments.insert(d);
         queue.enqueue(app.id(), d.id(), QueueItem.DEPLOY, req.source().name(), commit, branch,
-                req.source() == DeploymentSource.MANUAL ? 10 : 0);
+                req.source() == DeploymentSource.MANUAL ? 10 : 0, req.noCache());
         deployments.updateStatus(d.id(), DeploymentStatus.QUEUED);
         audit.record(AuditActions.DEPLOYMENT_STARTED, "DEPLOYMENT", d.id(),
                 Map.of("application", app.slug(), "number", d.number(), "source", req.source().name(), "ref", commit != null ? commit : branch));
@@ -128,7 +128,7 @@ public class DeploymentService {
         if (target.imageTag() == null && target.artifactPath() == null) {
             throw new BadRequestException("Deployment #" + target.number() + " has no artifact to roll back to");
         }
-        queue.enqueue(app.id(), target.id(), QueueItem.ROLLBACK, DeploymentSource.MANUAL.name(), target.commitSha(), target.branch(), 20);
+        queue.enqueue(app.id(), target.id(), QueueItem.ROLLBACK, DeploymentSource.MANUAL.name(), target.commitSha(), target.branch(), 20, false);
         events.publish(EventTypes.DEPLOYMENT_REQUESTED, app.id(), target.id(), Map.of("number", target.number(), "rollback", true));
         worker.wake();
         return target;

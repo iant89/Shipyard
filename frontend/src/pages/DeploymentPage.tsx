@@ -35,6 +35,11 @@ export function DeploymentPage() {
   const active = isActive(d.status);
   const isCurrent = a?.currentDeployment?.id === d.id;
   const canRollback = !isCurrent && !active && d.status !== 'FAILED' && d.status !== 'CANCELLED' && (!!d.imageTag || d.projectType === 'STATIC');
+  const redeploy = async (noCache: boolean) => {
+    const result = await run(noCache ? 'rebuild' : 'redeploy', () => api.applications.redeploy(id, d.id, noCache),
+      (r) => `Deployment #${r.number} queued${noCache ? ' without cache' : ''}`);
+    if (result) navigate(`/applications/${id}/deployments/${result.id}`);
+  };
   const appCrumb = (e: React.MouseEvent) => { e.preventDefault(); navigate(`/applications/${id}`); };
 
   return (
@@ -52,8 +57,12 @@ export function DeploymentPage() {
         <>
           {active && <Button icon={<Icon name="decline" />} loading={busy === 'cancel'} onClick={() => run('cancel', () => api.applications.cancelDeployment(id, d.id), 'Cancellation requested')}>Cancel</Button>}
           {d.commitSha && !active && (
-            <Button icon={<Icon name="synchronize" />} loading={busy === 'redeploy'}
-              onClick={() => run('redeploy', () => api.applications.redeploy(id, d.id), (r) => `Deployment #${r.number} queued`).then((r) => r && navigate(`/applications/${id}/deployments/${r.id}`))}>Redeploy</Button>
+            <>
+              <Button icon={<Icon name="synchronize" />} loading={busy === 'redeploy'} disabled={busy === 'rebuild'}
+                onClick={() => redeploy(false)}>Redeploy</Button>
+              <Button icon={<Icon name="refresh" />} loading={busy === 'rebuild'} disabled={busy === 'redeploy'}
+                onClick={() => redeploy(true)}>Rebuild without cache</Button>
+            </>
           )}
           {canRollback && (
             <Button icon={<Icon name="undo" />} loading={busy === 'rollback'} onClick={() => run('rollback', () => api.applications.rollback(id, d.id), `Rolling back to #${d.number}`)}>Roll back to this</Button>
