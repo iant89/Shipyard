@@ -101,6 +101,9 @@ interface AppState {
 }
 
 const apps: AppState[] = [];
+const bypassBuildCache = new WeakSet<Deployment>();
+const buildCache = new Set<string>();
+const buildCacheKey = (d: Deployment) => `${d.applicationId}:${d.commitSha}`;
 const audit: AuditEvent[] = [];
 const hostHistory: MetricSample[] = [];
 const listeners = new Map<string, Set<Listener>>();
@@ -264,6 +267,7 @@ function seedApp(name: string, repo: string, profile: Profile, count: number, op
     a.deployments.unshift(d);
     a.branchCommits.unshift({ sha: d.commitSha!, author: d.commitAuthor!, message: d.commitMessage!, timestamp: d.createdAt });
     seedLogs(a, d);
+    if (d.buildStatus === 'SUCCEEDED') buildCache.add(buildCacheKey(d));
     if (source === 'WEBHOOK') {
       a.webhookEvents.unshift(webhookEvent(a, d.commitSha!, d.commitAuthor!, d.commitMessage!, fail ? 'FAILED' : 'DEPLOYED', d.id, fail ? d.error : null, at - 500));
     }
@@ -449,8 +453,12 @@ function buildScript(a: AppState, d: Deployment) {
     '#0 building with "default" instance using docker driver', '#1 [internal] load build definition from Dockerfile.shipyard',
     `#2 [internal] load metadata for docker.io/library/${p.runtime ?? 'node:lts-alpine'}`, '#3 [internal] load build context', '#3 transferring context: 1.84MB done',
   ];
-  if (p.install) build.push(`#5 [3/6] RUN ${p.install}`, '#5 12.4 added 412 packages, and audited 413 packages in 11s', '#5 DONE 12.9s');
-  if (p.build) {
+  const noCache = bypassBuildCache.has(d);
+  const cached = !noCache && buildCache.has(buildCacheKey(d));
+  if (noCache) build.splice(2, 0, 'Docker build layer cache bypassed for this deployment.');
+  if (cached) build.push('#5 CACHED');
+  else if (p.install) build.push(`#5 [3/6] RUN ${p.install}`, '#5 12.4 added 412 packages, and audited 413 packages in 11s', '#5 DONE 12.9s');
+  if (p.build && !cached) {
     build.push(`#6 [4/6] RUN ${p.build}`);
     if (p.framework.includes('Vite')) build.push('#6 1.02 vite v6.0.3 building for production...', '#6 3.40 ✓ 1482 modules transformed.', '#6 3.71 dist/index.html  0.62 kB', '#6 3.71 dist/assets/index-BdQ3.js  512.08 kB │ gzip: 157.31 kB', '#6 3.72 ✓ built in 2.71s');
     else if (p.strategy === 'MAVEN') build.push('#6 4.1 [INFO] Building orders-api 1.4.0', '#6 38.2 [INFO] BUILD SUCCESS', '#6 38.2 [INFO] Total time:  34.012 s');
@@ -578,6 +586,7 @@ async function runDeployment(a: AppState, d: Deployment) {
       log(a, d, 'deployment', `Tests passed (${a.service.testCommand})`);
     }
     d.buildStatus = 'SUCCEEDED';
+    buildCache.add(buildCacheKey(d));
     emit('BuildCompleted', a.id, d.id, { number: d.number, success: true });
     setStatus(a, d, 'DEPLOYING');
     await step(a, d, 600);
@@ -681,8 +690,9 @@ async function runRollback(a: AppState, marker: Deployment) {
   emit('DeploymentStatusChanged', a.id, target.id, { status: 'RUNNING' });
 }
 
-function requestDeployment(a: AppState, source: DeploymentSource, ref?: string, message?: string, author?: string): Deployment {
+function requestDeployment(a: AppState, source: DeploymentSource, ref?: string, message?: string, author?: string, noCache = false): Deployment {
   const d = newDeployment(a, source, now());
+  if (noCache) bypassBuildCache.add(d);
   const isSha = !!ref && /^[0-9a-f]{7,40}$/i.test(ref);
   if (isSha) d.commitSha = ref.padEnd(40, '0');
   else if (ref) d.branch = ref;
@@ -852,7 +862,7 @@ export function createDemoApi(): Api {
       emit('ApplicationUpdated', id, null, { deleted: true });
       return undefined as void;
     }),
-    deploy: (id, ref) => wrap(() => requestDeployment(findApp(id), 'MANUAL', ref)),
+    deploy: (id, ref, noCache) => wrap(() => requestDeployment(findApp(id), 'MANUAL', ref, undefined, undefined, noCache)),
     exec: (id, command, cwd) => wrap(() => {
       const a = findApp(id);
       const cur = a.deployments.find((d) => d.id === a.currentId);
@@ -947,10 +957,10 @@ export function createDemoApi(): Api {
       }
       return undefined as void;
     }),
-    redeploy: (id, dep) => wrap(() => {
+    redeploy: (id, dep, noCache) => wrap(() => {
       const a = findApp(id);
       const old = findDeployment(a, dep);
-      return requestDeployment(a, 'MANUAL', old.commitSha ?? undefined, old.commitMessage ?? undefined, old.commitAuthor ?? undefined);
+      return requestDeployment(a, 'MANUAL', old.commitSha ?? undefined, old.commitMessage ?? undefined, old.commitAuthor ?? undefined, noCache);
     }),
     deploymentLogs: (id, dep) => wrap(() => {
       const a = findApp(id);
@@ -1077,6 +1087,10 @@ export function createDemoApi(): Api {
       })),
       caddy: () => wrap(() => ({ config: caddyfile(), status: `Applied at ${iso(now() - 4 * MIN)}` })),
       metrics: () => wrap(() => ({ latest: hostHistory[hostHistory.length - 1], history: hostHistory })),
+      clearBuildCache: () => wrap(() => {
+        buildCache.clear();
+        record('BUILD_CACHE_CLEARED', 'PLATFORM', null, {});
+      }, 500),
       reloadCaddy: () => wrap(() => ({ applied: true, message: 'Caddy configuration applied' }), 500),
       version: () => wrap(platformVersion, 700),
       updateStatus: () => wrap(() => (platform.update ? { ...platform.update } : undefined)),

@@ -128,7 +128,7 @@ public class ApplicationService {
         events.publish(EventTypes.APPLICATION_UPDATED, app.id(), null, Map.of("status", app.status().name(), "created", true));
         if (req.deployNow()) {
             deploymentService.request(new DeploymentService.DeploymentRequest(app.id(), DeploymentSource.MANUAL, null, null, null,
-                    null, null, "user"));
+                    null, null, "user", false));
         }
         return applications.get(app.id());
     }

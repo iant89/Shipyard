@@ -14,7 +14,7 @@ public class DeploymentQueue {
     private static final RowMapper<QueueItem> MAPPER = (rs, i) -> new QueueItem(rs.getString("id"), rs.getString("application_id"),
             rs.getString("deployment_id"), rs.getString("kind"), rs.getString("source"), rs.getString("commit_sha"),
             rs.getString("branch"), rs.getInt("priority"), rs.getString("status"), rs.getString("created_at"),
-            rs.getString("started_at"), rs.getString("finished_at"));
+            rs.getString("started_at"), rs.getString("finished_at"), rs.getBoolean("no_cache"));
 
     private final JdbcTemplate jdbc;
 
@@ -22,13 +22,13 @@ public class DeploymentQueue {
         this.jdbc = jdbc;
     }
 
-    public QueueItem enqueue(String applicationId, String deploymentId, String kind, String source, String commitSha, String branch, int priority) {
+    public QueueItem enqueue(String applicationId, String deploymentId, String kind, String source, String commitSha, String branch, int priority, boolean noCache) {
         QueueItem q = new QueueItem(Ids.uuid(), applicationId, deploymentId, kind, source, commitSha, branch, priority, "QUEUED",
-                Time.now(), null, null);
+                Time.now(), null, null, noCache);
         jdbc.update("""
-                INSERT INTO deployment_queue(id, application_id, deployment_id, kind, source, commit_sha, branch, priority, status, created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                q.id(), q.applicationId(), q.deploymentId(), q.kind(), q.source(), q.commitSha(), q.branch(), q.priority(), q.status(), q.createdAt());
+                INSERT INTO deployment_queue(id, application_id, deployment_id, kind, source, commit_sha, branch, priority, status, created_at, no_cache)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                q.id(), q.applicationId(), q.deploymentId(), q.kind(), q.source(), q.commitSha(), q.branch(), q.priority(), q.status(), q.createdAt(), q.noCache());
         return q;
     }
 

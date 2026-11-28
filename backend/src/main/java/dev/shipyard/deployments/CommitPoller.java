@@ -92,6 +92,6 @@ public class CommitPoller {
         if (deployments.existsForCommit(app.id(), head)) return null;
         log.info("Auto-update: {} has a new commit {} on {}", app.slug(), head.substring(0, 7), repo.branch());
         return deploymentService.request(new DeploymentService.DeploymentRequest(app.id(), DeploymentSource.SCHEDULED, null, head,
-                repo.branch(), null, null, "auto-update"));
+                repo.branch(), null, null, "auto-update", false));
     }
 }

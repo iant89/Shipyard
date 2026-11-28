@@ -18,5 +18,6 @@ public record BuildRequest(
         Map<String, String> buildArgs,
         Map<String, String> labels,
         double cpuLimit,
-        int memoryLimitMb) {
+        int memoryLimitMb,
+        boolean noCache) {
 }

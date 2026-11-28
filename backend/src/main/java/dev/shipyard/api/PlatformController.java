@@ -4,8 +4,10 @@ import dev.shipyard.api.ApplicationViews.DeploymentSummary;
 import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ApplicationRepository;
 import dev.shipyard.applications.ApplicationStatus;
+import dev.shipyard.audit.AuditActions;
 import dev.shipyard.audit.AuditService;
 import dev.shipyard.caddy.CaddyManager;
+import dev.shipyard.common.ProcessRunner;
 import dev.shipyard.config.PlatformProperties;
 import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.deployments.DeploymentStatus;
@@ -22,6 +24,9 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -120,6 +125,17 @@ public class PlatformController {
     @PostMapping("/platform/caddy/reload")
     CaddyManager.ReloadResult reloadCaddy() {
         return caddy.reload();
+    }
+
+    @PostMapping("/platform/build-cache/clear")
+    ResponseEntity<?> clearBuildCache() {
+        try {
+            runtime.clearBuildCache();
+        } catch (ProcessRunner.CommandException e) {
+            return ResponseEntity.of(ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage())).build();
+        }
+        audit.record(AuditActions.BUILD_CACHE_CLEARED, "PLATFORM", null, Map.of());
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/metrics/host")

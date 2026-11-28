@@ -34,7 +34,8 @@ public class BuildEngine {
             Map<String, String> buildArgs,
             Map<String, String> labels,
             double cpuLimit,
-            int memoryLimitMb) {
+            int memoryLimitMb,
+            boolean noCache) {
     }
 
     private final ContainerRuntime runtime;
@@ -53,6 +54,11 @@ public class BuildEngine {
             throw new IllegalStateException("Build configuration is incomplete: no build strategy was detected or configured");
         }
         log.accept("Build strategy: " + d.buildStrategy() + (d.framework() != null ? " (" + d.framework() + ")" : ""));
+        if (ctx.noCache()) {
+            log.accept(d.buildStrategy() == BuildStrategy.STATIC_FILES
+                    ? "No build cache to bypass: plain static files are copied directly."
+                    : "Docker build layer cache bypassed for this deployment.");
+        }
         return switch (d.buildStrategy()) {
             case STATIC_FILES -> copyStatic(ctx, log);
             case NODE_STATIC -> buildStatic(ctx, log, cancel);
@@ -76,7 +82,7 @@ public class BuildEngine {
         Path dockerfile = writeDockerfile(ctx);
         Path dist = ctx.deploymentDir().resolve("dist");
         runtime.build(new BuildRequest(ctx.sourceDir(), dockerfile, null, DockerfileGenerator.EXPORT_STAGE, dist,
-                ctx.buildArgs(), ctx.labels(), ctx.cpuLimit(), ctx.memoryLimitMb()), log, cancel);
+                ctx.buildArgs(), ctx.labels(), ctx.cpuLimit(), ctx.memoryLimitMb(), ctx.noCache()), log, cancel);
         if (!Files.isDirectory(dist) || isEmpty(dist)) {
             throw new IllegalStateException("Build produced no files in output directory '" + ctx.detection().outputDirectory() + "'");
         }
@@ -89,7 +95,7 @@ public class BuildEngine {
         if (!Files.isRegularFile(dockerfile)) throw new IllegalStateException("Dockerfile not found in " + ctx.sourceDir().getFileName());
         String tag = imageTag(ctx.applicationSlug(), ctx.deploymentNumber());
         runtime.build(new BuildRequest(ctx.sourceDir(), dockerfile, tag, null, null, ctx.buildArgs(), ctx.labels(),
-                ctx.cpuLimit(), ctx.memoryLimitMb()), log, cancel);
+                ctx.cpuLimit(), ctx.memoryLimitMb(), ctx.noCache()), log, cancel);
         if (ctx.detection().testCommand() != null) {
             log.accept("Note: with a Dockerfile, tests should run as a build stage inside the Dockerfile.");
         }
@@ -102,7 +108,7 @@ public class BuildEngine {
         Path dockerfile = writeDockerfile(ctx);
         String tag = imageTag(ctx.applicationSlug(), ctx.deploymentNumber());
         runtime.build(new BuildRequest(ctx.sourceDir(), dockerfile, tag, null, null, ctx.buildArgs(), ctx.labels(),
-                ctx.cpuLimit(), ctx.memoryLimitMb()), log, cancel);
+                ctx.cpuLimit(), ctx.memoryLimitMb(), ctx.noCache()), log, cancel);
         log.accept("Built image " + tag);
         return BuildArtifact.image(tag);
     }

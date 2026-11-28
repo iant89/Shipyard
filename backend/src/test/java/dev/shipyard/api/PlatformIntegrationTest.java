@@ -2,6 +2,7 @@ package dev.shipyard.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -13,7 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.shipyard.deployments.DeploymentQueue;
 import dev.shipyard.deployments.DeploymentRepository;
+import dev.shipyard.deployments.QueueItem;
 import dev.shipyard.repositories.RepositoryManager;
 import dev.shipyard.runtime.ContainerRuntime;
 import dev.shipyard.webhooks.GitHubWebhookProvider;
@@ -60,6 +63,7 @@ class PlatformIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired DeploymentRepository deployments;
+    @Autowired DeploymentQueue queue;
     @MockitoBean ContainerRuntime runtime;
 
     static MockHttpSession session;
@@ -430,6 +434,52 @@ class PlatformIntegrationTest {
         // No responder heartbeat in this test: reported as enabled but not running.
         mvc.perform(get("/api/platform/info").session(session))
                 .andExpect(jsonPath("$.mdns.enabled").value(true)).andExpect(jsonPath("$.mdns.running").value(false));
+    }
+
+    @Test
+    @Order(15)
+    void persistsCacheBypassOnDeployAndRedeploy() throws Exception {
+        JsonNode app = json(mvc.perform(post("/api/applications").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("name", "Cache test", "repository", "file://" + repo, "branch", "main", "deployNow", false))))
+                .andExpect(status().isCreated()).andReturn());
+        String id = app.path("summary").path("id").asText();
+        String path = "/api/applications/" + id;
+        String sha = git("rev-parse", "HEAD");
+        JsonNode first = json(mvc.perform(post(path + "/deploy").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("noCache", true, "ref", sha)))).andExpect(status().isAccepted()).andReturn());
+        assertThat(awaitCompletedQueueItem(first).noCache()).isTrue();
+
+        String redeploy = path + "/deployments/" + first.path("id").asText() + "/redeploy";
+        JsonNode fresh = json(mvc.perform(post(redeploy).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"noCache\":true}")).andExpect(status().isAccepted()).andReturn());
+        assertThat(awaitCompletedQueueItem(fresh).noCache()).isTrue();
+        assertThat(fresh.path("commitSha").asText()).isEqualTo(sha);
+
+        JsonNode normal = json(mvc.perform(post(path + "/deploy").session(session).with(csrf()))
+                .andExpect(status().isAccepted()).andReturn());
+        assertThat(awaitCompletedQueueItem(normal).noCache()).isFalse();
+    }
+
+    @Test
+    @Order(16)
+    void clearsBuildCacheOnlyForAuthenticatedRequestsWithCsrf() throws Exception {
+        String path = "/api/platform/build-cache/clear";
+        mvc.perform(post(path).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(post(path).session(session)).andExpect(status().isForbidden());
+        mvc.perform(post(path).session(session).with(csrf())).andExpect(status().isNoContent());
+        verify(runtime).clearBuildCache();
+    }
+
+    private QueueItem awaitCompletedQueueItem(JsonNode deployment) throws InterruptedException {
+        String id = deployment.path("id").asText();
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (System.nanoTime() < deadline) {
+            QueueItem item = queue.forDeployment(id).orElseThrow();
+            if (item.status().equals("COMPLETED")) return item;
+            if (item.status().equals("FAILED") || item.status().equals("CANCELLED")) break;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Queue item did not complete for deployment " + id);
     }
 
     private void awaitMdns(String expected) throws Exception {
