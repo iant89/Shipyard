@@ -6,7 +6,10 @@ import dev.shipyard.applications.ServiceConfig;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -32,6 +35,9 @@ import org.springframework.stereotype.Component;
 public class ProjectDetector {
     private static final Pattern EXPOSE = Pattern.compile("(?im)^\\s*EXPOSE\\s+(\\d+)");
     private static final Pattern VOLUME = Pattern.compile("(?im)^\\s*VOLUME\\s+(.+)$");
+    // Recognize a simple production entry point without interpreting shell syntax.
+    private static final Pattern WORKSPACE_ENTRY = Pattern.compile("^node\\s+([\\w./-]+\\.(?:[cm]?js))(?:\\s|$)");
+    private static final Pattern WORKSPACE_PATH = Pattern.compile("[\\w./-]+");
     private final ObjectMapper mapper = new ObjectMapper();
 
     public DetectionResult detect(Path sourceRoot, ServiceConfig explicit) {
@@ -170,9 +176,11 @@ public class ProjectDetector {
         } else if (dep(pkg, "@vue/cli-service")) {
             b.projectType(ProjectType.STATIC).buildStrategy(BuildStrategy.NODE_STATIC).framework("Vue CLI")
                     .buildCommand(run + "build").outputDirectory("dist");
+        } else if (pm.equals("npm") && detectNpmWorkspaceServer(root, pkg, b, hasBuild, hasStart)) {
+            // Workspace detection keeps installation and builds in the repository root.
         } else if (hasStart || pkg.hasNonNull("main")) {
-            String fw = dep(pkg, "express") ? "Express" : dep(pkg, "fastify") ? "Fastify" : dep(pkg, "@nestjs/core") ? "NestJS"
-                    : dep(pkg, "hono") ? "Hono" : dep(pkg, "koa") ? "Koa" : pm.equals("bun") ? "Bun" : "Node.js";
+            String fw = serverFramework(pkg);
+            if (fw == null) fw = pm.equals("bun") ? "Bun" : "Node.js";
             b.projectType(ProjectType.SERVER).buildStrategy(nodeServer(pm)).framework(fw)
                     .buildCommand(hasBuild ? run + "build" : null)
                     .startCommand(hasStart ? (pm.equals("npm") ? "npm start" : pm + " run start") : "node " + pkg.path("main").asText())
@@ -185,6 +193,73 @@ public class ProjectDetector {
             b.projectType(ProjectType.STATIC).buildStrategy(BuildStrategy.STATIC_FILES).framework("HTML").outputDirectory(".");
         }
         b.runtime(pm.equals("bun") ? "oven/bun:1" : "node:lts-alpine");
+    }
+
+    private record ServerWorkspace(Path directory, String framework, boolean hasStart) {}
+
+    private boolean detectNpmWorkspaceServer(Path root, JsonNode pkg, DetectionResult.Builder b,
+                                             boolean hasBuild, boolean hasStart) throws IOException {
+        JsonNode workspaces = pkg.path("workspaces");
+        if (!workspaces.isArray()) return false;
+        // Without a root start script, require a root build and no conflicting entry point.
+        if (!hasStart && (!hasBuild || pkg.hasNonNull("main"))) return false;
+        Matcher entry = WORKSPACE_ENTRY.matcher(pkg.path("scripts").path("start").asText().strip());
+        Path entryPath = hasStart && entry.find() ? root.resolve(entry.group(1)).normalize() : null;
+        if (hasStart && (entryPath == null || !entryPath.startsWith(root))) return false;
+
+        Path realRoot = root.toRealPath();
+        var directories = new LinkedHashSet<Path>();
+        for (JsonNode declaration : workspaces) {
+            String pattern = declaration.asText();
+            boolean glob = pattern.endsWith("/*");
+            String dir = glob ? pattern.substring(0, pattern.length() - 2) : pattern;
+            if (!WORKSPACE_PATH.matcher(dir).matches() || dir.startsWith("/")) continue;
+            Path base = root.resolve(dir).normalize();
+            if (!base.startsWith(root) || !Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)
+                    || !base.toRealPath().startsWith(realRoot)) continue;
+            if (glob) {
+                try (Stream<Path> children = Files.list(base)) {
+                    children.filter(p -> WORKSPACE_PATH.matcher(p.getFileName().toString()).matches())
+                            .filter(p -> Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)).forEach(directories::add);
+                }
+            } else {
+                directories.add(base);
+            }
+        }
+
+        List<ServerWorkspace> servers = new ArrayList<>();
+        for (Path directory : directories) {
+            if (directory.equals(root) || (entryPath != null && !entryPath.startsWith(directory))) continue;
+            Path manifest = directory.resolve("package.json");
+            if (!Files.isRegularFile(manifest, LinkOption.NOFOLLOW_LINKS)) continue;
+            try {
+                JsonNode child = mapper.readTree(manifest.toFile());
+                if (child == null) continue;
+                String framework = serverFramework(child);
+                boolean childStart = !child.path("scripts").path("start").asText().isBlank();
+                if (framework != null) servers.add(new ServerWorkspace(directory, framework, childStart));
+            } catch (IOException ignored) {
+                // An unreadable workspace manifest is not evidence of a server.
+            }
+        }
+        if (servers.isEmpty()) return false;
+        if (servers.size() != 1 || (!hasStart && !servers.getFirst().hasStart())) {
+            if (hasStart) return false; // Fall back to the root's explicit start command.
+            b.note("Found server workspaces without one unambiguous start target. Add a root start script or configure the server manually.");
+            return true;
+        }
+        ServerWorkspace server = servers.getFirst();
+        String workspace = root.relativize(server.directory()).toString();
+        b.projectType(ProjectType.SERVER).buildStrategy(BuildStrategy.NODE_SERVER).framework(server.framework())
+                .buildCommand(hasBuild ? "npm run build" : null)
+                .startCommand(hasStart ? "npm start" : "npm run start --workspace=./" + workspace).port(3000)
+                .note("Detected a server in npm workspace " + workspace + "; install and build run from the repository root.");
+        return true;
+    }
+
+    private static String serverFramework(JsonNode pkg) {
+        return dep(pkg, "express") ? "Express" : dep(pkg, "fastify") ? "Fastify" : dep(pkg, "@nestjs/core") ? "NestJS"
+                : dep(pkg, "hono") ? "Hono" : dep(pkg, "koa") ? "Koa" : null;
     }
 
     private static BuildStrategy nodeServer(String pm) {
