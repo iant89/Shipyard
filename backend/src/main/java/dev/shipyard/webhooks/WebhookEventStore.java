@@ -54,6 +54,10 @@ public class WebhookEventStore {
         jdbc.update("UPDATE webhook_events SET status = ?, error = COALESCE(?, error) WHERE deployment_id = ?", status, error, deploymentId);
     }
 
+    public void unlinkDeployment(String deploymentId) {
+        jdbc.update("UPDATE webhook_events SET deployment_id = NULL WHERE deployment_id = ?", deploymentId);
+    }
+
     public List<WebhookEvent> forApplication(String applicationId, int limit) {
         return jdbc.query("SELECT * FROM webhook_events WHERE application_id = ? ORDER BY received_at DESC LIMIT ?", MAPPER, applicationId, limit);
     }

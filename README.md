@@ -128,6 +128,12 @@ previous container. Successful updates switch to the new deployment, while faile
 updates restore the previous version. Images and static artifacts are kept
 (`SHIPYARD_RETAIN_DEPLOYMENTS`) for instant rollback.
 
+To remove a finished deployment, open the application’s **Deployments** tab and
+choose **Delete deployment** from its row’s actions menu. This permanently removes
+its logs and saved build artifacts, so it can no longer be used for rollback.
+The current deployment is protected even when the application is stopped. Deleting
+an old deployment does not remove the application’s persistent volumes.
+
 ### Persistent volumes
 
 Containers are replaced on every deployment, so anything an application writes

@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.repositories.RepositoryManager;
 import dev.shipyard.runtime.ContainerRuntime;
 import dev.shipyard.webhooks.GitHubWebhookProvider;
@@ -58,6 +59,7 @@ class PlatformIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @Autowired DeploymentRepository deployments;
     @MockitoBean ContainerRuntime runtime;
 
     static MockHttpSession session;
@@ -343,7 +345,13 @@ class PlatformIntegrationTest {
         Thread.sleep(6000);
         assertThat(deploymentNumbers()).doesNotContain(5);
 
-        // A new push is picked up.
+        // Deleting the failed deployment must not make the poller retry its commit.
+        mvc.perform(delete("/api/applications/" + appId + "/deployments/4").session(session).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertThat(deploymentNumbers()).doesNotContain(4);
+        assertThat(deployments.existsForCommit(appId, head)).isTrue();
+
+        // A new push is picked up, without reusing the deleted deployment's number.
         Files.writeString(repo.resolve("index.html"), "<h1>v5</h1>");
         git("add", "-A");
         git("commit", "-q", "-m", "fifth");
@@ -375,11 +383,37 @@ class PlatformIntegrationTest {
 
     @Test
     @Order(12)
+    void deletesAnOldDeploymentAndItsArtifact() throws Exception {
+        Path appDeployments = dataDir.resolve("deployments").resolve(appId);
+        Path oldArtifact = appDeployments.resolve("002").resolve("dist").resolve("index.html");
+        assertThat(oldArtifact).exists();
+        String path = "/api/applications/" + appId + "/deployments/2";
+        String deploymentId = json(mvc.perform(get(path).session(session)).andExpect(status().isOk()).andReturn())
+                .path("id").asText();
+        mvc.perform(delete("/api/applications/wrong-app/deployments/" + deploymentId).session(session).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(path).session(session).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(path).session(session)).andExpect(status().isNotFound());
+        mvc.perform(get(path + "/logs").session(session)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/applications/" + appId + "/rollback").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("deploymentId", deploymentId)))).andExpect(status().isNotFound());
+        assertThat(deploymentNumbers()).doesNotContain(2);
+        assertThat(oldArtifact).doesNotExist();
+        assertThat(Files.readSymbolicLink(appDeployments.resolve("current")).toString()).isEqualTo("005");
+        assertThat(appDeployments.resolve("current").resolve("dist").resolve("index.html")).exists();
+    }
+
+    @Test
+    @Order(13)
     void publishesRunningApplicationsLocalNamesWithMdns() throws Exception {
         // Running (#5) with devstick.local from the previous test; site.example.com is not a .local name.
         awaitMdns("devstick.local\n");
+        mvc.perform(delete("/api/applications/" + appId + "/deployments/5").session(session).with(csrf()))
+                .andExpect(status().isConflict());
         mvc.perform(post("/api/applications/" + appId + "/stop").session(session).with(csrf())).andExpect(status().isAccepted());
         awaitMdns("");
+        mvc.perform(delete("/api/applications/" + appId + "/deployments/5").session(session).with(csrf()))
+                .andExpect(status().isConflict());
         mvc.perform(post("/api/applications/" + appId + "/start").session(session).with(csrf())).andExpect(status().isAccepted());
         awaitMdns("devstick.local\n");
         mvc.perform(delete("/api/applications/" + appId).session(session).with(csrf())).andExpect(status().isNoContent());

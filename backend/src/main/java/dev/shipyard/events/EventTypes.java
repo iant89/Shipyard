@@ -6,6 +6,7 @@ public final class EventTypes {
 
     public static final String WEBHOOK_RECEIVED = "WebhookReceived";
     public static final String WEBHOOK_PROCESSED = "WebhookProcessed";
+    public static final String DEPLOYMENT_DELETED = "DeploymentDeleted";
     public static final String DEPLOYMENT_REQUESTED = "DeploymentRequested";
     public static final String DEPLOYMENT_STATUS = "DeploymentStatusChanged";
     public static final String BUILD_STARTED = "BuildStarted";

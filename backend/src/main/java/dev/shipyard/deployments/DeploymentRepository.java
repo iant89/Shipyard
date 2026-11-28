@@ -62,8 +62,10 @@ public class DeploymentRepository {
 
     /** Whether this commit was ever deployed (or attempted), whatever the outcome. */
     public boolean existsForCommit(String applicationId, String sha) {
-        Long n = jdbc.queryForObject("SELECT COUNT(*) FROM deployments WHERE application_id = ? AND commit_sha = ?", Long.class, applicationId, sha);
-        return n != null && n > 0;
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM deployments WHERE application_id = ? AND commit_sha = ?
+                  UNION ALL SELECT 1 FROM deleted_deployment_commits WHERE application_id = ? AND commit_sha = ?)""",
+                Boolean.class, applicationId, sha, applicationId, sha));
     }
 
     /** Whether a deployment of this application is queued or in progress. */
@@ -76,8 +78,27 @@ public class DeploymentRepository {
     }
 
     public int nextNumber(String applicationId) {
-        Integer n = jdbc.queryForObject("SELECT COALESCE(MAX(number), 0) + 1 FROM deployments WHERE application_id = ?", Integer.class, applicationId);
-        return n == null ? 1 : n;
+        return jdbc.queryForObject("""
+                UPDATE applications SET last_deployment_number = last_deployment_number + 1 WHERE id = ?
+                RETURNING last_deployment_number""", Integer.class, applicationId);
+    }
+
+    /** The worker claims queue items in the same database, so deletion cannot race a claim or rollback. */
+    public Optional<Deployment> deleteFinished(String applicationId, String id) {
+        return jdbc.query("""
+                DELETE FROM deployments WHERE id = ? AND application_id = ?
+                  AND status IN ('STOPPED', 'ROLLED_BACK', 'FAILED', 'CANCELLED')
+                  AND NOT EXISTS (SELECT 1 FROM applications WHERE current_deployment_id = deployments.id)
+                  AND NOT EXISTS (SELECT 1 FROM deployment_queue
+                    WHERE deployment_id = deployments.id AND status IN ('QUEUED', 'RUNNING'))
+                RETURNING *""", MAPPER, id, applicationId).stream().findFirst();
+    }
+
+    public void rememberDeletedCommit(Deployment d) {
+        if (d.commitSha() != null) {
+            jdbc.update("INSERT OR IGNORE INTO deleted_deployment_commits(application_id, commit_sha) VALUES (?, ?)",
+                    d.applicationId(), d.commitSha());
+        }
     }
 
     public void insert(Deployment d) {

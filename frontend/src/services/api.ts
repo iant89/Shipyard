@@ -182,6 +182,7 @@ export const api = {
     updates: (id: string, refresh = false) => get<UpdateCheck>(`${app(id)}/updates${refresh ? '?refresh=true' : ''}`),
     deployments: (id: string, limit = 50) => get<Deployment[]>(`${app(id)}/deployments?limit=${limit}`),
     deployment: (id: string, deploymentId: string) => get<Deployment>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}`),
+    deleteDeployment: (id: string, deploymentId: string) => del<void>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}`),
     cancelDeployment: (id: string, deploymentId: string) => post<void>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}/cancel`),
     redeploy: (id: string, deploymentId: string) => post<Deployment>(`${app(id)}/deployments/${encodeURIComponent(deploymentId)}/redeploy`),
     deploymentLogs: (id: string, deploymentId: string, afterBuild = 0, afterDeployment = 0) =>

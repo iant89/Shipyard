@@ -13,7 +13,7 @@ const tone: Record<WebhookEvent['status'], Tone> = { RECEIVED: 'information', QU
 export function ActivityPage() {
   const apps = useApplications();
   const names = useMemo(() => Object.fromEntries((apps.data ?? []).map((a) => [a.id, a.name])), [apps.data]);
-  const audit = useResource(() => api.platform.activity(200), [], { stream: null, refreshOn: ['DeploymentStatusChanged', 'ApplicationUpdated', 'WebhookProcessed'] });
+  const audit = useResource(() => api.platform.activity(200), [], { stream: null, refreshOn: ['DeploymentStatusChanged', 'DeploymentDeleted', 'ApplicationUpdated', 'WebhookProcessed'] });
   const hooks = useResource(() => api.platform.webhookEvents(200), [], { stream: null, refreshOn: ['WebhookReceived', 'WebhookProcessed'] });
 
   const columns: TableColumn<WebhookEvent>[] = [
