@@ -95,6 +95,13 @@ Detection order (highest priority first):
    `index.html`
 5. Otherwise the deployment fails asking for manual configuration
 
+For npm workspaces, keep the repository root selected so installation and build
+can use the root lockfile and scripts. Shipyard recognizes a server framework in
+a workspace targeted by a root `node …` start script. If there is no root start
+script, Shipyard can use a single detected server workspace's `start` script with
+the root build. If several workspaces could be the server, add a root start script
+or configure the start command explicitly.
+
 Repository code never runs on the host. Shipyard exports the exact commit with
 `git archive`, then runs install, build and test steps inside `docker build`:
 

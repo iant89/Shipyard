@@ -70,6 +70,71 @@ class ProjectDetectorTest {
     }
 
     @Test
+    void detectsFastifyWorkspaceEvenWithoutRootStart() throws IOException {
+        write("package-lock.json", "{}");
+        write("package.json", """
+                {"private":true,"workspaces":["shared","server","web"],"scripts":{
+                    "build":"npm run build --workspace=shared && npm run build --workspace=server && npm run build --workspace=web"}}
+                """);
+        write("server/package.json", """
+                {"main":"./dist/index.js","scripts":{"start":"node dist/index.js"},"dependencies":{"fastify":"^5"}}
+                """);
+        write("web/package.json", """
+                {"scripts":{"build":"vite build"},"devDependencies":{"vite":"^5"}}
+                """);
+        write("shared/package.json", """
+                {"main":"./dist/index.js","scripts":{"build":"tsc"}}
+                """);
+        DetectionResult r = detector.detect(dir, null);
+        assertThat(r.projectType()).isEqualTo(ProjectType.SERVER);
+        assertThat(r.buildStrategy()).isEqualTo(BuildStrategy.NODE_SERVER);
+        assertThat(r.framework()).isEqualTo("Fastify");
+        assertThat(r.installCommand()).isEqualTo("npm ci");
+        assertThat(r.buildCommand()).isEqualTo("npm run build");
+        assertThat(r.startCommand()).isEqualTo("npm run start --workspace=./server");
+        assertThat(r.outputDirectory()).isNull();
+    }
+
+    @Test
+    void rootStartSelectsServerFromGlobWorkspaces() throws IOException {
+        write("package.json", """
+                {"private":true,"workspaces":["packages/*"],"scripts":{
+                    "build":"npm run build --workspaces","start":"node packages/api/dist/index.js"}}
+                """);
+        write("packages/jobs/package.json", """
+                {"scripts":{"start":"node index.js"},"dependencies":{"express":"^4"}}
+                """);
+        write("packages/api/package.json", """
+                {"scripts":{"start":"node dist/index.js"},"dependencies":{"fastify":"^5"}}
+                """);
+        DetectionResult r = detector.detect(dir, null);
+        assertThat(r.projectType()).isEqualTo(ProjectType.SERVER);
+        assertThat(r.framework()).isEqualTo("Fastify");
+        assertThat(r.startCommand()).isEqualTo("npm start");
+
+        write("package.json", """
+                {"private":true,"workspaces":["packages/*"],"scripts":{"build":"npm run build --workspaces"}}
+                """);
+        DetectionResult ambiguous = detector.detect(dir, null);
+        assertThat(ambiguous.buildStrategy()).isNull();
+        assertThat(ambiguous.notes()).anyMatch(note -> note.contains("without one unambiguous start target"));
+    }
+
+    @Test
+    void frontendOnlyWorkspaceStillUsesStaticBuild() throws IOException {
+        write("package.json", """
+                {"private":true,"workspaces":["web"],"scripts":{"build":"npm run build --workspace=web"}}
+                """);
+        write("web/package.json", """
+                {"scripts":{"build":"vite build"},"devDependencies":{"vite":"^5"}}
+                """);
+        write("tools/package.json", """
+                {"scripts":{"start":"node index.js"},"dependencies":{"fastify":"^5"}}
+                """);
+        assertThat(detector.detect(dir, null).buildStrategy()).isEqualTo(BuildStrategy.NODE_STATIC);
+    }
+
+    @Test
     void springBootMaven() throws IOException {
         write("pom.xml", "<project><parent><artifactId>spring-boot-starter-parent</artifactId></parent>"
                 + "<dependency><artifactId>spring-boot-starter-actuator</artifactId></dependency></project>");
