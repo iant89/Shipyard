@@ -107,6 +107,11 @@ Repository code never runs on the host. Shipyard exports the exact commit with
 
 The generated Dockerfile is saved next to each deployment's artifact.
 
+Shipyard no longer includes a browser code editor. Make changes in your Git
+repository and deploy the desired branch or commit. If you have unpushed commits
+or local edits from the old editor, they remain in `repositories/<application-id>/`
+under your Shipyard data directory.
+
 ## Deployment pipeline
 
 ```
