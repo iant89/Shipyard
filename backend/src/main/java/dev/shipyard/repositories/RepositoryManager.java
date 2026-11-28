@@ -293,12 +293,12 @@ public class RepositoryManager {
             if (changed.files().stream().noneMatch(file -> file.path().equals(path))) {
                 throw new NotFoundException("File is not part of this commit");
             }
-            List<String> parents = workspaceCommitParents(dir, sha);
+            String parent = workspaceFirstParent(dir, sha);
             List<String> command = new ArrayList<>(List.of(props.gitBinary(), "--literal-pathspecs"));
-            if (parents.isEmpty()) {
+            if (parent == null) {
                 command.addAll(List.of("show", "--format=", "--no-ext-diff", "--no-textconv", "--unified=3", "--root", sha, "--", path));
             } else {
-                command.addAll(List.of("diff", "--no-ext-diff", "--no-textconv", "--unified=3", parents.get(0), sha, "--", path));
+                command.addAll(List.of("diff", "--no-ext-diff", "--no-textconv", "--unified=3", parent, sha, "--", path));
             }
             ProcessRunner.Result result = ProcessRunner.run(command, dir, Duration.ofSeconds(30));
             if (!result.ok()) throw new ProcessRunner.CommandException("Could not read the commit diff", result.exitCode());
