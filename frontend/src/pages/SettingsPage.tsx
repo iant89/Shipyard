@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertDialog, Button, Card, DescriptionList, Form, FormGroup, PasswordInput, Page, SegmentedButton, Select, THEMES, type ThemePreference } from '@enterprise-ui/react';
-import { api } from '../services/api';
+import { AlertDialog, Button, Card, DescriptionList, Form, FormGroup, MessageStrip, PasswordInput, Page, SegmentedButton, Select, THEMES, type ThemePreference } from '@enterprise-ui/react';
+import { api, errorMessage } from '../services/api';
 import { useResource } from '../hooks/useResource';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { usePreferences } from '../state/preferences';
@@ -17,7 +17,10 @@ export function SettingsPage() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirmClearCache, setConfirmClearCache] = useState(false);
-  const { busy: cacheBusy, run: runCacheAction } = useAsyncAction();
+  const [cacheResult, setCacheResult] = useState<
+    { status: 'clearing' | 'cleared' } | { status: 'failed'; detail: string } | null
+  >(null);
+  const clearingCache = cacheResult?.status === 'clearing';
   const { hash } = useLocation();
   useEffect(() => {
     if (hash === '#updates') document.getElementById('updates')?.scrollIntoView({ block: 'start' });
@@ -29,6 +32,17 @@ export function SettingsPage() {
     if (ok) {
       setCurrent('');
       setNext('');
+    }
+  };
+
+  const clearBuildCache = async () => {
+    setConfirmClearCache(false);
+    setCacheResult({ status: 'clearing' });
+    try {
+      await api.platform.clearBuildCache();
+      setCacheResult({ status: 'cleared' });
+    } catch (error) {
+      setCacheResult({ status: 'failed', detail: errorMessage(error) });
     }
   };
 
@@ -79,16 +93,26 @@ export function SettingsPage() {
         <ShipyardUpdatesCard />
 
         <Card title="Build cache" subtitle="Manage the shared Docker builder cache on this host.">
-          <Button variant="destructive" loading={cacheBusy === 'clear-build-cache'} onClick={() => setConfirmClearCache(true)}>
-            Clear build cache
-          </Button>
+          <div className="sy-stack">
+            <div>
+              <Button variant="destructive" loading={clearingCache} disabled={clearingCache} onClick={() => setConfirmClearCache(true)}>
+                {clearingCache ? 'Clearing build cache…' : 'Clear build cache'}
+              </Button>
+            </div>
+            {cacheResult?.status === 'cleared' && (
+              <MessageStrip tone="success" announce="polite" title="Docker build cache cleared">
+                Unused build cache was pruned from the shared Docker builder.
+              </MessageStrip>
+            )}
+            {cacheResult?.status === 'failed' && (
+              <MessageStrip tone="error" announce="assertive" title="Could not clear Docker build cache">
+                {cacheResult.detail}
+              </MessageStrip>
+            )}
+          </div>
         </Card>
         <AlertDialog open={confirmClearCache} tone="warning" title="Clear build cache?" confirmLabel="Clear build cache"
-          onCancel={() => setConfirmClearCache(false)}
-          onConfirm={async () => {
-            setConfirmClearCache(false);
-            await runCacheAction('clear-build-cache', api.platform.clearBuildCache, 'Unused build cache cleared');
-          }}>
+          onCancel={() => setConfirmClearCache(false)} onConfirm={clearBuildCache}>
           This removes unused Docker build cache for the entire host, including builds outside Shipyard.
           Future builds may take longer. Running applications, images, and volumes are not deleted.
         </AlertDialog>
