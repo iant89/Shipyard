@@ -10,6 +10,8 @@ import { appUrl, humanize, isLocalHostname, localHostnameHelp, shortSha } from '
 import { useResource } from '../hooks/useResource';
 import { parseVolumes, volumeError } from '../services/volumes';
 import { appHref } from '../app/platformMode';
+import { subscribe } from '../services/events';
+import { DetectionLog } from '../components/DetectionLog';
 
 interface Draft {
   name: string;
@@ -64,6 +66,8 @@ export function AddApplicationPage() {
   const [preview, setPreview] = useState<DetectionPreview | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [detectError, setDetectError] = useState<string | null>(null);
+  const [logLines, setLogLines] = useState<string[]>([]);
+  const [logOpen, setLogOpen] = useState(false);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((cur) => ({ ...cur, [k]: v }));
   const platform = useResource(() => api.platform.info(), []).data;
   const host = d.domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -80,7 +84,14 @@ export function AddApplicationPage() {
     lastDetectKey.current = detectKey;
     setDetecting(true);
     setDetectError(null);
-    api.detect(d.repository, d.branch, token, d.rootDirectory || undefined)
+    setLogLines([]);
+    // The server streams this detection's progress as DetectionLog events carrying our id.
+    const logId = crypto.randomUUID();
+    const unsubscribe = subscribe(null, (e) => {
+      if (e.type !== 'DetectionLog' || e.data.logId !== logId) return;
+      setLogLines((cur) => [...cur.slice(-499), String(e.data.line)]);
+    });
+    api.detect(d.repository, d.branch, token, d.rootDirectory || undefined, logId)
       .then((p) => {
         setPreview(p);
         // Suggest the Dockerfile's VOLUME paths so their data survives redeploys.
@@ -91,7 +102,11 @@ export function AddApplicationPage() {
         lastDetectKey.current = '';
         setDetectError(errorMessage(e));
       })
-      .finally(() => setDetecting(false));
+      .finally(() => {
+        setDetecting(false);
+        // Late events may still be in flight; stop listening shortly after.
+        setTimeout(unsubscribe, 1000);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, detectKey]);
 
@@ -217,9 +232,15 @@ export function AddApplicationPage() {
             title: 'Framework',
             description: detecting ? 'Detecting application framework…' : 'Framework and build settings',
             content: detecting ? (
-              <BusyIndicator active text="Cloning and inspecting the repository…" />
+              <>
+                <BusyIndicator active text="Cloning and inspecting the repository…" />
+                <DetectionLog lines={logLines} open={logOpen} onToggle={() => setLogOpen((o) => !o)} />
+              </>
             ) : detectError ? (
-              <MessageStrip tone="error" title="Framework detection failed">{detectError}</MessageStrip>
+              <>
+                <MessageStrip tone="error" title="Framework detection failed">{detectError}</MessageStrip>
+                {logLines.length > 0 && <DetectionLog lines={logLines} open={logOpen} onToggle={() => setLogOpen((o) => !o)} />}
+              </>
             ) : det ? (
               <div className="sy-stack">
                 <MessageStrip tone={det.buildStrategy ? 'success' : 'warning'} title={det.buildStrategy ? `Detected ${det.framework ?? humanize(det.buildStrategy)}` : 'Nothing detected'}>

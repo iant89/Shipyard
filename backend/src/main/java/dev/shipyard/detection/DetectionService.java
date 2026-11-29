@@ -16,6 +16,8 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 /**
@@ -47,28 +49,75 @@ public class DetectionService {
     }
 
     public Preview preview(String repository, String branch, String accessToken, String rootDirectory) {
+        return preview(repository, branch, accessToken, rootDirectory, null);
+    }
+
+    /**
+     * @param log receives a line per step (branch lookup, git clone progress, inspection, result) for the
+     *            wizard's live log; credentials never appear in it
+     */
+    public Preview preview(String repository, String branch, String accessToken, String rootDirectory, Consumer<String> log) {
         ServiceConfig explicit = rootDirectory == null || rootDirectory.isBlank() ? null
                 : new ServiceConfig(null, null, "web", null, null, null, rootDirectory, null, null, null, null, null, null, null,
                 null, null, null, 60, 1, 512, null, 0, null, null, null);
-        return preview(repository, branch, accessToken, explicit);
+        return run(repository, branch, accessToken, explicit, log);
     }
 
     Preview preview(String repository, String branch, String accessToken, ServiceConfig explicit) {
+        return run(repository, branch, accessToken, explicit, null);
+    }
+
+    private Preview run(String repository, String branch, String accessToken, ServiceConfig explicit, Consumer<String> sink) {
+        Consumer<String> log = sink == null ? s -> { } : s -> sink.accept(redact(s, accessToken));
+        try {
+            return clone(repository, branch, accessToken, explicit, log);
+        } catch (RuntimeException e) {
+            log.accept("Failed: " + e.getMessage());
+            throw e;
+        }
+    }
+
+    private Preview clone(String repository, String branch, String accessToken, ServiceConfig explicit, Consumer<String> log) {
         String url = RepositoryManager.normalizeUrl(repository);
         String enc = encrypt(accessToken);
+        log.accept("Listing branches of " + redact(url, accessToken) + (enc == null ? "" : " (with access token)"));
         List<String> branches = repositories.getBranches(url, enc);
         if (branches.isEmpty()) throw new BadRequestException("Repository has no branches or is not accessible");
         String b = branch == null || branch.isBlank() ? (branches.contains("main") ? "main" : branches.contains("master") ? "master" : branches.get(0)) : branch;
         if (!branches.contains(b)) throw new BadRequestException("Branch not found: " + b);
+        log.accept("Found " + branches.size() + " branch" + (branches.size() == 1 ? "" : "es") + "; using " + b);
         Path dir = layout.root().resolve("builds").resolve("detect-" + System.nanoTime());
         try {
-            List<String> cmd = new ArrayList<>(List.of(props.gitBinary(), "clone", "--depth", "1", "--single-branch", "--branch", b, url, dir.toString()));
-            ProcessRunner.check(cmd, null, authEnv(accessToken), Duration.ofMinutes(5));
+            List<String> cmd = new ArrayList<>(List.of(props.gitBinary(), "clone", "--progress", "--depth", "1", "--single-branch", "--branch", b, url,
+                    dir.toString()));
+            log.accept("$ git clone --depth 1 --single-branch --branch " + b + " " + redact(url, accessToken));
+            ProcessRunner.Result clone = ProcessRunner.run(cmd, null, authEnv(accessToken), Duration.ofMinutes(5), log, null);
+            if (!clone.ok()) {
+                throw new ProcessRunner.CommandException("git clone failed (exit " + clone.exitCode() + "): " + redact(clone.output().strip(), accessToken),
+                        clone.exitCode());
+            }
             String sha = ProcessRunner.check(List.of(props.gitBinary(), "-C", dir.toString(), "rev-parse", "HEAD"), null, Map.of(), Duration.ofSeconds(30)).strip();
-            return new Preview(RepositoryManager.fullName(url), b, sha, branches, detector.detect(dir, explicit));
+            log.accept("Checked out " + b + " at " + sha.substring(0, Math.min(12, sha.length())));
+            log.accept("Inspecting files" + (explicit != null && explicit.rootDirectory() != null ? " in " + explicit.rootDirectory() : "")
+                    + " (nothing is executed)…");
+            DetectionResult result = detector.detect(dir, explicit);
+            result.notes().forEach(n -> log.accept("note: " + n));
+            log.accept(result.buildStrategy() == null ? "No framework detected"
+                    : "Detected " + (result.framework() == null ? String.valueOf(result.buildStrategy()) : result.framework())
+                    + " (" + result.projectType() + ", via " + result.source() + ")");
+            return new Preview(RepositoryManager.fullName(url), b, sha, branches, result);
         } finally {
             StorageLayout.deleteRecursively(dir);
         }
+    }
+
+    private static final Pattern USERINFO = Pattern.compile("(https?://)[^/@\\s]+@");
+
+    /** Removes credentials from a log line: the access token and any user:password@ in URLs. */
+    static String redact(String line, String accessToken) {
+        String out = line == null ? "" : USERINFO.matcher(line).replaceAll("$1***@");
+        if (accessToken != null && !accessToken.isBlank()) out = out.replace(accessToken.strip(), "***");
+        return out;
     }
 
     public List<String> branchesFor(GitRepository repo) {

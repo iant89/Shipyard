@@ -397,3 +397,22 @@ body,
   gap: var(--eui-space-4);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
 }
+
+/* Add application → Framework: live detection log */
+.sy-detect-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eui-space-2);
+  margin-top: var(--eui-space-4);
+}
+
+.sy-detect-log-bar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sy-detect-log-output {
+  max-height: 16rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

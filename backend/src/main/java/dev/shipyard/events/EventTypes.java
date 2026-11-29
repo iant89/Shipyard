@@ -22,6 +22,8 @@ public final class EventTypes {
     public static final String APPLICATION_CRASHED = "ApplicationCrashed";
     public static final String APPLICATION_UPDATED = "ApplicationUpdated";
     public static final String METRICS_UPDATED = "MetricsUpdated";
+    /** A line of the Add Application wizard's detection log (data: logId, line). */
+    public static final String DETECTION_LOG = "DetectionLog";
 
     // Networking (see dev.shipyard.networking). Dotted names are the SSE event names.
     public static final String SERVER_IDENTITY_CHANGED = "network.server.changed";
