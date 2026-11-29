@@ -214,12 +214,12 @@ export function AddApplicationPage() {
           },
           {
             id: 'detection',
-            title: 'Detection',
-            description: 'What Shipyard found',
+            title: 'Framework',
+            description: detecting ? 'Detecting application framework…' : 'Framework and build settings',
             content: detecting ? (
               <BusyIndicator active text="Cloning and inspecting the repository…" />
             ) : detectError ? (
-              <MessageStrip tone="error" title="Detection failed">{detectError}</MessageStrip>
+              <MessageStrip tone="error" title="Framework detection failed">{detectError}</MessageStrip>
             ) : det ? (
               <div className="sy-stack">
                 <MessageStrip tone={det.buildStrategy ? 'success' : 'warning'} title={det.buildStrategy ? `Detected ${det.framework ?? humanize(det.buildStrategy)}` : 'Nothing detected'}>
@@ -261,7 +261,7 @@ export function AddApplicationPage() {
                 </FormGroup>
               </div>
             ) : null,
-            validate: () => (detecting ? 'Detection is still running.' : detectError ? 'Fix the repository settings to continue.' : true),
+            validate: () => (detecting ? 'Framework detection is still running.' : detectError ? 'Fix the repository settings to continue.' : true),
           },
           {
             id: 'deployment',
