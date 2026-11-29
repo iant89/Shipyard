@@ -12,6 +12,7 @@ import { parseVolumes, volumeError } from '../services/volumes';
 import { appHref } from '../app/platformMode';
 import { subscribe } from '../services/events';
 import { DetectionLog } from '../components/DetectionLog';
+import { randomId } from '../services/ids';
 
 interface Draft {
   name: string;
@@ -86,7 +87,7 @@ export function AddApplicationPage() {
     setDetectError(null);
     setLogLines([]);
     // The server streams this detection's progress as DetectionLog events carrying our id.
-    const logId = crypto.randomUUID();
+    const logId = randomId();
     const unsubscribe = subscribe(null, (e) => {
       if (e.type !== 'DetectionLog' || e.data.logId !== logId) return;
       setLogLines((cur) => [...cur.slice(-499), String(e.data.line)]);
