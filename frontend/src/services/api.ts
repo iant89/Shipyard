@@ -162,8 +162,9 @@ export const api = {
       post<{ hostname: string; available: boolean; problems: string[] }>(`${app(id)}/network/check`, { hostname }),
     testApplication: (id: string) => post<ApplicationNetwork>(`${app(id)}/network/test`),
   },
-  detect: (repository: string, branch: string, accessToken?: string, rootDirectory?: string) =>
-    post<DetectionPreview>('/api/detect', { repository, branch, accessToken, rootDirectory }),
+  /** logId: the server streams progress as DetectionLog events carrying it. */
+  detect: (repository: string, branch: string, accessToken?: string, rootDirectory?: string, logId?: string) =>
+    post<DetectionPreview>('/api/detect', { repository, branch, accessToken, rootDirectory, logId }),
   branches: (repository: string, accessToken?: string) => post<string[]>('/api/repositories/branches', { repository, accessToken }),
   applications: {
     list: () => get<ApplicationSummary[]>('/api/applications'),

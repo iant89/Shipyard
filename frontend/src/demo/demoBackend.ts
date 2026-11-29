@@ -1119,10 +1119,30 @@ export function createDemoApi(): Api {
         .sort((x, y) => y.createdAt.localeCompare(x.createdAt)).slice(0, limit)),
       webhookEvents: (limit = 50) => wrap(() => apps.flatMap((a) => a.webhookEvents).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt)).slice(0, limit)),
     },
-    detect: (repository: string, branch: string) => wrap((): DetectionPreview => {
-      const repo = repoName(repository);
-      return { repository: repo, branch: branch || 'main', commitSha: sha(), branches: ['main', 'develop'], detection: detection(profileFor(repo)) };
-    }, 1400),
+    detect: (repository: string, branch: string, _token?: string, rootDirectory?: string, logId?: string) => {
+      let repo: string;
+      try {
+        repo = repoName(repository);
+      } catch (e) {
+        return sleep(80).then(() => Promise.reject(e));
+      }
+      const b = branch || 'main';
+      const commit = sha();
+      const det = detection(profileFor(repo));
+      const url = `https://github.com/${repo}.git`;
+      // Simulated progress, as the server streams it for the wizard's log.
+      const lines: [number, string][] = [
+        [80, `Listing branches of ${url}`], [380, `Found 2 branches; using ${b}`],
+        [450, `$ git clone --depth 1 --single-branch --branch ${b} ${url}`], [520, `Cloning into '/var/lib/shipyard/builds/detect-${Date.now()}'...`],
+        [800, 'remote: Enumerating objects: 214, done.'], [950, 'remote: Counting objects: 100% (214/214), done.'],
+        [1150, 'remote: Compressing objects: 100% (187/187), done.'], [1500, 'Receiving objects:  48% (103/214)'],
+        [1900, 'Receiving objects: 100% (214/214), 1.82 MiB | 6.10 MiB/s, done.'], [2100, 'Resolving deltas: 100% (21/21), done.'],
+        [2300, `Checked out ${b} at ${commit.slice(0, 12)}`], [2450, `Inspecting files${rootDirectory ? ` in ${rootDirectory}` : ''} (nothing is executed)…`],
+        [2900, `Detected ${det.framework ?? det.buildStrategy} (${det.projectType}, via ${det.source})`],
+      ];
+      if (logId) for (const [at, line] of lines) setTimeout(() => emit('DetectionLog', null, null, { logId, line }), at);
+      return latency({ repository: repo, branch: b, commitSha: commit, branches: ['main', 'develop'], detection: det } as DetectionPreview, 3000);
+    },
     branches: (repository: string) => wrap(() => {
       repoName(repository);
       return ['main', 'develop', 'feature/redesign'];

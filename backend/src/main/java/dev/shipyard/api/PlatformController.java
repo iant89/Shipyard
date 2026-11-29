@@ -38,7 +38,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api")
 public class PlatformController {
-    public record DetectRequest(String repository, String branch, String accessToken, String rootDirectory) {}
+    /** {@code logId} (optional, client-chosen): stream progress as DetectionLog events carrying it. */
+    public record DetectRequest(String repository, String branch, String accessToken, String rootDirectory, String logId) {}
     public record BranchesRequest(String repository, String accessToken) {}
 
     private final ApplicationRepository applications;
@@ -166,7 +167,10 @@ public class PlatformController {
 
     @PostMapping("/detect")
     DetectionService.Preview detect(@RequestBody DetectRequest req) {
-        return detection.preview(req.repository(), req.branch(), req.accessToken(), req.rootDirectory());
+        String logId = req.logId() != null && req.logId().matches("[A-Za-z0-9-]{8,64}") ? req.logId() : null;
+        java.util.function.Consumer<String> log = logId == null ? null
+                : line -> events.publish(dev.shipyard.events.EventTypes.DETECTION_LOG, null, null, Map.of("logId", logId, "line", line));
+        return detection.preview(req.repository(), req.branch(), req.accessToken(), req.rootDirectory(), log);
     }
 
     @PostMapping("/repositories/branches")
