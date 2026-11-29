@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AlertDialog, Button, Card, DescriptionList, Form, FormGroup, MessageStrip, PasswordInput, Page, SegmentedButton, Select, THEMES, type ThemePreference } from '@enterprise-ui/react';
+import { platformMode } from '../app/platformMode';
+import { AlertDialog, Button, Card, DescriptionList, Form, FormGroup, MessageStrip, PasswordInput, Page, SegmentedButton, Select, Text, THEMES, type ThemePreference } from '@enterprise-ui/react';
 import { api, errorMessage } from '../services/api';
 import { useResource } from '../hooks/useResource';
 import { useAsyncAction } from '../hooks/useAsyncAction';
@@ -8,6 +9,7 @@ import { usePreferences } from '../state/preferences';
 import { useSession } from '../state/session';
 import { ShipyardUpdatesCard } from './settings/ShipyardUpdatesCard';
 import { NetworkingSummaryCard } from './settings/NetworkingSummaryCard';
+import { PasskeysCard } from './settings/PasskeysCard';
 
 /** Platform settings: appearance (theme, density), account and platform information. */
 export function SettingsPage() {
@@ -90,6 +92,16 @@ export function SettingsPage() {
             <div><Button type="submit" loading={busy === 'pw'}>Change password</Button></div>
           </Form>
         </Card>
+
+        {status?.passkeysEnabled ? <PasskeysCard /> : !platformMode.demo && (
+          <Card title="Passkeys" subtitle="An optional alternative to password sign-in.">
+            <Text size="sm" tone="secondary">
+              Passkeys are not enabled on this server. Set <code className="sy-mono">SHIPYARD_PASSKEY_RP_ID</code> and
+              <code className="sy-mono"> SHIPYARD_PASSKEY_ORIGINS</code> for the stable HTTPS hostname, then restart Shipyard.
+              Password sign-in remains available.
+            </Text>
+          </Card>
+        )}
 
         <NetworkingSummaryCard />
 

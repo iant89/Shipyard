@@ -18,7 +18,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       setStatus(await api.auth.status());
     } catch {
-      setStatus({ setupRequired: false, authenticated: false, username: null });
+      setStatus({ setupRequired: false, authenticated: false, username: null, passkeysEnabled: false });
     }
   }, []);
   const logout = useCallback(async () => {

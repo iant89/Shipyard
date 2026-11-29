@@ -18,6 +18,8 @@ public final class AuditActions {
     public static final String APPLICATION_FILE_CHANGED = "APPLICATION_FILE_CHANGED";
     public static final String DOMAIN_CHANGED = "DOMAIN_CHANGED";
     public static final String USER_LOGGED_IN = "USER_LOGGED_IN";
+    public static final String PASSKEY_REGISTERED = "PASSKEY_REGISTERED";
+    public static final String PASSKEY_REMOVED = "PASSKEY_REMOVED";
     public static final String BUILD_CACHE_CLEARED = "BUILD_CACHE_CLEARED";
     public static final String CONTAINER_COMMAND = "CONTAINER_COMMAND";
     public static final String NETWORK_SETTINGS_CHANGED = "NETWORK_SETTINGS_CHANGED";

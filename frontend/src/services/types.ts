@@ -304,6 +304,20 @@ export interface AuthStatus {
   setupRequired: boolean;
   authenticated: boolean;
   username: string | null;
+  passkeysEnabled: boolean;
+}
+
+export interface PasskeySummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** WebAuthn request options from the server; binary fields are Base64URL strings until decoded in the browser. */
+export interface PasskeyCeremonyOptions {
+  challengeId: string;
+  options: { publicKey: Record<string, unknown> };
 }
 
 export interface PlatformEvent {
