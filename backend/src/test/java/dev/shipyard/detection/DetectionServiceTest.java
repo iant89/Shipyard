@@ -44,7 +44,13 @@ class DetectionServiceTest {
         git(repo, "commit", "-q", "-m", "first");
         List<String> log = new CopyOnWriteArrayList<>();
 
-        DetectionService.Preview p = service().preview("file://" + repo, "main", null, null, log::add);
+        List<String> phases = new CopyOnWriteArrayList<>();
+        DetectionService.Preview p = service().preview("file://" + repo, "main", null, null, log::add,
+                (phase, percent) -> phases.add(phase + ":" + percent));
+        // Starts cloning (percentage unknown), finishes the clone at 100%, then inspects.
+        assertThat(phases.get(0)).isEqualTo("clone:null");
+        assertThat(phases).containsSubsequence("clone:100", "inspect:null");
+        assertThat(phases.get(phases.size() - 1)).isEqualTo("inspect:null");
 
         assertThat(p.detection().buildStrategy()).isNotNull();
         assertThat(log.get(0)).startsWith("Listing branches of file://");

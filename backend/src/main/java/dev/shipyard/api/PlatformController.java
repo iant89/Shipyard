@@ -170,7 +170,14 @@ public class PlatformController {
         String logId = req.logId() != null && req.logId().matches("[A-Za-z0-9-]{8,64}") ? req.logId() : null;
         java.util.function.Consumer<String> log = logId == null ? null
                 : line -> events.publish(dev.shipyard.events.EventTypes.DETECTION_LOG, null, null, Map.of("logId", logId, "line", line));
-        return detection.preview(req.repository(), req.branch(), req.accessToken(), req.rootDirectory(), log);
+        DetectionService.ProgressListener progress = logId == null ? null : (phase, percent) -> {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("logId", logId);
+            data.put("phase", phase);
+            data.put("percent", percent);
+            events.publish(dev.shipyard.events.EventTypes.DETECTION_PROGRESS, null, null, data);
+        };
+        return detection.preview(req.repository(), req.branch(), req.accessToken(), req.rootDirectory(), log, progress);
     }
 
     @PostMapping("/repositories/branches")

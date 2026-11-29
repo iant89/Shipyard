@@ -1140,7 +1140,14 @@ export function createDemoApi(): Api {
         [2300, `Checked out ${b} at ${commit.slice(0, 12)}`], [2450, `Inspecting files${rootDirectory ? ` in ${rootDirectory}` : ''} (nothing is executed)…`],
         [2900, `Detected ${det.framework ?? det.buildStrategy} (${det.projectType}, via ${det.source})`],
       ];
-      if (logId) for (const [at, line] of lines) setTimeout(() => emit('DetectionLog', null, null, { logId, line }), at);
+      const progress: [number, string, number | null][] = [
+        [80, 'clone', null], [1150, 'clone', 10], [1300, 'clone', 25], [1500, 'clone', 46], [1700, 'clone', 70], [1900, 'clone', 85],
+        [2100, 'clone', 95], [2300, 'clone', 100], [2310, 'inspect', null],
+      ];
+      if (logId) {
+        for (const [at, line] of lines) setTimeout(() => emit('DetectionLog', null, null, { logId, line }), at);
+        for (const [at, phase, percent] of progress) setTimeout(() => emit('DetectionProgress', null, null, { logId, phase, percent }), at);
+      }
       return latency({ repository: repo, branch: b, commitSha: commit, branches: ['main', 'develop'], detection: det } as DetectionPreview, 3000);
     },
     branches: (repository: string) => wrap(() => {

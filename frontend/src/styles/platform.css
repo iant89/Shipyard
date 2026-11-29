@@ -416,3 +416,42 @@ body,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Add application → Framework: clone progress ring */
+.sy-detect-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--eui-space-2);
+  padding: var(--eui-space-4) 0;
+}
+
+.sy-progress-ring {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.sy-progress-ring-arc {
+  transition: stroke-dashoffset 0.3s ease;
+}
+
+.sy-progress-ring-spinning svg {
+  animation: sy-progress-spin 1s linear infinite;
+}
+
+.sy-progress-ring-value {
+  position: absolute;
+  font-size: var(--eui-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes sy-progress-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sy-progress-ring-spinning svg { animation-duration: 3s; }
+  .sy-progress-ring-arc { transition: none; }
+}

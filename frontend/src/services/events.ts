@@ -6,7 +6,7 @@ type Listener = (event: PlatformEvent) => void;
 export const EVENT_TYPES = [
   'WebhookReceived', 'WebhookProcessed', 'DeploymentRequested', 'DeploymentStatusChanged', 'BuildStarted', 'BuildLog',
   'BuildCompleted', 'DeploymentStarted', 'DeploymentLog', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentRolledBack', 'DeploymentDeleted',
-  'ApplicationStarted', 'ApplicationStopped', 'ApplicationCrashed', 'ApplicationUpdated', 'MetricsUpdated', 'DetectionLog',
+  'ApplicationStarted', 'ApplicationStopped', 'ApplicationCrashed', 'ApplicationUpdated', 'MetricsUpdated', 'DetectionLog', 'DetectionProgress',
   ...[
     'network.server.changed', 'network.interface.changed', 'network.ip.changed', 'network.mdns.started', 'network.mdns.stopped',
     'network.mdns.service.added', 'network.mdns.service.removed', 'network.dns.provider.connected', 'network.dns.provider.disconnected',
