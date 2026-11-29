@@ -25,7 +25,14 @@ public record DetectionResult(
         String source,
         List<String> notes,
         /** Paths the Dockerfile declares with VOLUME (suggested persistent volumes). */
-        List<String> volumes) {
+        List<String> volumes,
+        /**
+         * The Dockerfile a DOCKERFILE build uses, relative to the root directory (the build context); it may
+         * start with ../ when the Dockerfile lives elsewhere in the repository. Null for other strategies.
+         */
+        String dockerfile,
+        /** Dockerfiles found anywhere in the repository, relative to its root (choices for the wizard). */
+        List<String> dockerfiles) {
 
     public Builder toBuilder() {
         return new Builder(this);
@@ -52,6 +59,8 @@ public record DetectionResult(
         String source;
         java.util.ArrayList<String> notes = new java.util.ArrayList<>();
         List<String> volumes = List.of();
+        String dockerfile;
+        List<String> dockerfiles = List.of();
 
         Builder(DetectionResult r) {
             if (r == null) return;
@@ -60,6 +69,7 @@ public record DetectionResult(
             testCommand = r.testCommand; startCommand = r.startCommand; outputDirectory = r.outputDirectory;
             runtime = r.runtime; port = r.port; healthCheckPath = r.healthCheckPath; healthCheckType = r.healthCheckType;
             source = r.source; notes.addAll(r.notes); volumes = r.volumes == null ? List.of() : r.volumes;
+            dockerfile = r.dockerfile; dockerfiles = r.dockerfiles == null ? List.of() : r.dockerfiles;
         }
 
         public Builder projectType(ProjectType v) { projectType = v; return this; }
@@ -78,10 +88,13 @@ public record DetectionResult(
         public Builder source(String v) { source = v; return this; }
         public Builder note(String v) { notes.add(v); return this; }
         public Builder volumes(List<String> v) { volumes = v == null ? List.of() : List.copyOf(v); return this; }
+        public Builder dockerfile(String v) { dockerfile = v; return this; }
+        public Builder dockerfiles(List<String> v) { dockerfiles = v == null ? List.of() : List.copyOf(v); return this; }
 
         public DetectionResult build() {
             return new DetectionResult(projectType, buildStrategy, framework, packageManager, installCommand, buildCommand,
-                    testCommand, startCommand, outputDirectory, runtime, port, healthCheckPath, healthCheckType, source, List.copyOf(notes), volumes);
+                    testCommand, startCommand, outputDirectory, runtime, port, healthCheckPath, healthCheckType, source, List.copyOf(notes), volumes,
+                    buildStrategy == BuildStrategy.DOCKERFILE ? (dockerfile == null ? "Dockerfile" : dockerfile) : null, dockerfiles);
         }
     }
 }

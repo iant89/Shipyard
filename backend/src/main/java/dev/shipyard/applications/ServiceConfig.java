@@ -31,7 +31,9 @@ public record ServiceConfig(
         String createdAt,
         String updatedAt,
         /** Container paths kept across deployments (see {@link Volumes}). */
-        java.util.List<String> volumes) {
+        java.util.List<String> volumes,
+        /** Dockerfile relative to the repository root; null = {@code <rootDirectory>/Dockerfile}. */
+        String dockerfilePath) {
 
     public ServiceConfig {
         volumes = volumes == null ? java.util.List.of() : java.util.List.copyOf(volumes);

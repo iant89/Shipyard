@@ -47,7 +47,8 @@ public class ProjectDetector {
         try {
             DetectionResult.Builder b = detectFramework(root);
             applyPlatformYml(root, b);
-            applyDockerfile(root, b, explicit);
+            applyDockerfile(sourceRoot, root, b, explicit);
+            b.dockerfiles(findDockerfiles(sourceRoot));
             if (explicit != null) applyExplicit(explicit, b);
             if (b.buildStrategy == null) {
                 b.source("MANUAL").note("Could not detect the project type. Add a Dockerfile or platform.yml, or configure the build manually.");
@@ -347,23 +348,53 @@ public class ProjectDetector {
         if (c.image() != null) b.runtime(c.image());
         if (c.healthPath() != null) b.healthCheckPath(c.healthPath());
         if (c.healthType() != null) b.healthCheckType(c.healthType().toUpperCase(Locale.ROOT));
-        if (c.dockerfile() != null) {
-            b.buildStrategy(BuildStrategy.DOCKERFILE).projectType(ProjectType.SERVER).note("Dockerfile: " + c.dockerfile());
-        }
+        // Relative to the root directory, where platform.yml lives; applyDockerfile checks it exists.
+        if (c.dockerfile() != null) b.dockerfile(c.dockerfile().strip());
     }
 
-    private void applyDockerfile(Path root, DetectionResult.Builder b, ServiceConfig explicit) throws IOException {
-        if (!exists(root, "Dockerfile")) return;
-        if (explicit != null && explicit.buildStrategy() != null && !"DOCKERFILE".equals(explicit.buildStrategy())) return;
-        if (b.buildStrategy != null && isStaticStrategy(b.buildStrategy) && "PLATFORM_YML".equals(b.source)) {
-            b.note("Dockerfile ignored because platform.yml declares a static application.");
-            return;
+    /**
+     * Applies the Dockerfile the application builds with, in this order: the service's Dockerfile path
+     * (relative to the repository root), platform.yml's {@code build.dockerfile} (relative to the root
+     * directory), {@code <root directory>/Dockerfile}. The root directory stays the build context.
+     */
+    private void applyDockerfile(Path sourceRoot, Path root, DetectionResult.Builder b, ServiceConfig explicit) throws IOException {
+        String configured = explicit == null || explicit.dockerfilePath() == null || explicit.dockerfilePath().isBlank()
+                ? null : explicit.dockerfilePath().strip();
+        Path file;
+        if (configured != null) {
+            file = sourceRoot.resolve(configured).normalize();
+            if (!file.startsWith(sourceRoot)) throw new IllegalArgumentException("Dockerfile path escapes the repository: " + configured);
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) throw new IllegalArgumentException("Dockerfile not found: " + configured);
+        } else {
+            if (explicit != null && explicit.buildStrategy() != null && !"DOCKERFILE".equals(explicit.buildStrategy())) {
+                b.dockerfile(null);
+                return;
+            }
+            String fromYml = b.dockerfile;
+            file = root.resolve(fromYml == null ? "Dockerfile" : fromYml).normalize();
+            if (!file.startsWith(sourceRoot)) throw new IllegalArgumentException("platform.yml dockerfile escapes the repository: " + fromYml);
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                if (fromYml != null) b.note("platform.yml names the Dockerfile " + fromYml + ", which does not exist; it was ignored.");
+                b.dockerfile(null);
+                return;
+            }
+            if (b.buildStrategy != null && isStaticStrategy(b.buildStrategy) && "PLATFORM_YML".equals(b.source)) {
+                b.note("Dockerfile ignored because platform.yml declares a static application.");
+                b.dockerfile(null);
+                return;
+            }
         }
-        String dockerfile = Files.readString(root.resolve("Dockerfile"));
+        String dockerfile = Files.readString(file);
         String fw = b.framework;
-        b.projectType(ProjectType.SERVER).buildStrategy(BuildStrategy.DOCKERFILE).source("DOCKERFILE")
+        String relative = root.relativize(file).toString().replace('\\', '/');
+        b.projectType(ProjectType.SERVER).buildStrategy(BuildStrategy.DOCKERFILE).source("DOCKERFILE").dockerfile(relative)
                 .framework(fw == null ? "Dockerfile" : "Dockerfile (" + fw + ")")
                 .installCommand(null).buildCommand("docker build").runtime("Dockerfile").outputDirectory(null);
+        if (!relative.equals("Dockerfile")) {
+            String context = sourceRoot.relativize(root).toString().replace('\\', '/');
+            b.note("Builds with " + sourceRoot.relativize(file).toString().replace('\\', '/') + ", using "
+                    + (context.isEmpty() ? "the repository root" : context) + " as the build context.");
+        }
         Matcher m = EXPOSE.matcher(dockerfile);
         if (m.find()) b.port(Integer.parseInt(m.group(1)));
         List<String> declared = dockerfileVolumes(dockerfile);
@@ -372,6 +403,35 @@ public class ProjectDetector {
             b.note("The Dockerfile declares VOLUME " + String.join(", ", declared)
                     + ". Add " + (declared.size() == 1 ? "it" : "them") + " under Volumes to keep the data across deployments.");
         }
+    }
+
+    private static final java.util.Set<String> SKIP_DIRS = java.util.Set.of(".git", "node_modules", "vendor", "target", "dist", "build",
+            ".venv", "venv", "__pycache__", ".next", ".nuxt", "out");
+
+    /**
+     * Dockerfiles in the repository (Dockerfile, Dockerfile.*, *.Dockerfile, *.dockerfile, Containerfile),
+     * up to five directories deep, relative to its root. Symbolic links are not followed.
+     */
+    static List<String> findDockerfiles(Path sourceRoot) {
+        List<String> out = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(sourceRoot, 6)) {
+            walk.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> {
+                        Path rel = sourceRoot.relativize(p);
+                        for (Path part : rel) if (SKIP_DIRS.contains(part.toString())) return false;
+                        String n = p.getFileName().toString();
+                        String lower = n.toLowerCase(Locale.ROOT);
+                        return n.equals("Dockerfile") || n.startsWith("Dockerfile.") || lower.endsWith(".dockerfile") || n.equals("Containerfile");
+                    })
+                    .map(p -> sourceRoot.relativize(p).toString().replace('\\', '/'))
+                    .sorted((a, c) -> a.chars().filter(ch -> ch == '/').count() != c.chars().filter(ch -> ch == '/').count()
+                            ? Long.compare(a.chars().filter(ch -> ch == '/').count(), c.chars().filter(ch -> ch == '/').count()) : a.compareTo(c))
+                    .limit(50)
+                    .forEach(out::add);
+        } catch (IOException | UncheckedIOException e) {
+            // unreadable directories: list what was found
+        }
+        return out;
     }
 
     /** Paths from VOLUME instructions (shell or JSON form). */

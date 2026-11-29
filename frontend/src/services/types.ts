@@ -76,6 +76,8 @@ export interface ApplicationSummary {
 
 export interface ServiceConfig {
   id: string;
+  /** Dockerfile relative to the repository root; null = <root directory>/Dockerfile. */
+  dockerfilePath?: string | null;
   name: string;
   projectType: string | null;
   framework: string | null;
@@ -139,6 +141,10 @@ export interface DetectionResult {
   notes: string[];
   /** Paths the Dockerfile declares with VOLUME. */
   volumes?: string[];
+  /** Dockerfile a DOCKERFILE build uses, relative to the root directory (may start with ../). */
+  dockerfile?: string | null;
+  /** Dockerfiles found in the repository, relative to its root. */
+  dockerfiles?: string[];
 }
 
 export interface DetectionPreview {

@@ -88,7 +88,10 @@ certificates, no 443 listener) — for example behind another TLS proxy.
 Detection order (highest priority first):
 
 1. Settings stored on the application (the *Settings* tab)
-2. `Dockerfile` in the repository (or root directory) — built as-is
+2. A `Dockerfile` — built as-is. By default `<root directory>/Dockerfile`; choose another one
+   (e.g. `infrastructure/docker/Dockerfile.api`) in the wizard's *Build* step or under
+   *Settings → Repository → Dockerfile path*, or with `build.dockerfile` in `platform.yml`.
+   The root directory stays the build context, as with docker compose's `context` and `dockerfile`.
 3. [`platform.yml`](platform.example.yml) — commands, output directory, port, health check
 4. Framework detection from `package.json`, `pom.xml`, `build.gradle`, `go.mod`,
    `Cargo.toml`, `requirements.txt`/`pyproject.toml`, `*.csproj`, `composer.json`,

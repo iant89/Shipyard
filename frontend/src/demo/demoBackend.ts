@@ -197,6 +197,22 @@ function detection(p: Profile, s?: ServiceConfig): DetectionResult {
     notes: p.strategy === 'PYTHON' ? ['Verify the Python start command; it was inferred from the project layout.']
       : p.strategy === 'DOCKERFILE' ? ['The Dockerfile declares VOLUME /data. Add it under Volumes to keep the data across deployments.'] : [],
     volumes: p.strategy === 'DOCKERFILE' ? ['/data'] : [],
+    dockerfile: p.strategy === 'DOCKERFILE' ? 'Dockerfile' : null,
+    // A second Dockerfile elsewhere in the repository, to show the wizard's Dockerfile choice.
+    dockerfiles: p.strategy === 'DOCKERFILE' ? ['Dockerfile', 'deploy/Dockerfile.prod'] : ['deploy/Dockerfile.prod'],
+  };
+}
+
+/** Detection with a chosen Dockerfile (relative to the repository root), as the server does it. */
+function withDockerfile(det: DetectionResult, dockerfilePath: string | undefined, rootDirectory: string | undefined): DetectionResult {
+  if (!dockerfilePath) return det;
+  if (!det.dockerfiles?.includes(dockerfilePath)) throw new DemoError(400, `Dockerfile not found: ${dockerfilePath}`);
+  const root = rootDirectory && rootDirectory !== '.' ? rootDirectory.replace(/\/+$/, '') : '';
+  const up = root ? root.split('/').map(() => '..').join('/') + '/' : '';
+  return {
+    ...det, projectType: 'SERVER', buildStrategy: 'DOCKERFILE', source: 'DOCKERFILE', framework: 'Dockerfile', installCommand: null,
+    buildCommand: 'docker build', outputDirectory: null, runtime: 'Dockerfile', port: det.port ?? 8080, dockerfile: up + dockerfilePath,
+    notes: [`Builds with ${dockerfilePath}, using ${root || 'the repository root'} as the build context.`],
   };
 }
 
@@ -210,6 +226,7 @@ function serviceFor(appId: string, p: Profile, s?: ServiceSettings): ServiceConf
     healthCheckType: s?.healthCheckType ?? 'HTTP', healthCheckPath: s?.healthCheckPath ?? p.health,
     healthCheckTimeoutSeconds: s?.healthCheckTimeoutSeconds ?? 60, cpuLimit: s?.cpuLimit ?? (p.kind === 'SERVER' ? 1 : 1),
     memoryLimitMb: s?.memoryLimitMb ?? (p.strategy === 'MAVEN' ? 1024 : 512), restartPolicy: s?.restartPolicy ?? 'unless-stopped', volumes: s?.volumes ?? [],
+    dockerfilePath: s?.dockerfilePath || null,
     restartCount: 0, ...{ applicationId: appId, createdAt: t, updatedAt: t },
   } as ServiceConfig;
 }
@@ -866,6 +883,7 @@ export function createDemoApi(): Api {
           internalPort: s.internalPort ?? null, healthCheckType: s.healthCheckType ?? a.service.healthCheckType,
           healthCheckPath: s.healthCheckPath ?? a.service.healthCheckPath, healthCheckTimeoutSeconds: s.healthCheckTimeoutSeconds ?? a.service.healthCheckTimeoutSeconds,
           cpuLimit: s.cpuLimit ?? a.service.cpuLimit, memoryLimitMb: s.memoryLimitMb ?? a.service.memoryLimitMb, restartPolicy: s.restartPolicy ?? a.service.restartPolicy, volumes: s.volumes ?? a.service.volumes,
+          dockerfilePath: s.dockerfilePath === undefined || s.dockerfilePath === null ? a.service.dockerfilePath : s.dockerfilePath || null,
         });
       }
       a.updatedAt = iso(now());
@@ -1119,7 +1137,7 @@ export function createDemoApi(): Api {
         .sort((x, y) => y.createdAt.localeCompare(x.createdAt)).slice(0, limit)),
       webhookEvents: (limit = 50) => wrap(() => apps.flatMap((a) => a.webhookEvents).sort((x, y) => y.receivedAt.localeCompare(x.receivedAt)).slice(0, limit)),
     },
-    detect: (repository: string, branch: string, _token?: string, rootDirectory?: string, logId?: string) => {
+    detect: (repository: string, branch: string, _token?: string, rootDirectory?: string, logId?: string, dockerfilePath?: string) => {
       let repo: string;
       try {
         repo = repoName(repository);
@@ -1128,7 +1146,12 @@ export function createDemoApi(): Api {
       }
       const b = branch || 'main';
       const commit = sha();
-      const det = detection(profileFor(repo));
+      let det: DetectionResult;
+      try {
+        det = withDockerfile(detection(profileFor(repo)), dockerfilePath, rootDirectory);
+      } catch (e) {
+        return sleep(80).then(() => Promise.reject(e));
+      }
       const url = `https://github.com/${repo}.git`;
       // Simulated progress, as the server streams it for the wizard's log.
       const lines: [number, string][] = [
