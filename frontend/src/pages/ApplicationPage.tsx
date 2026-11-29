@@ -21,15 +21,15 @@ import { DomainsTab } from './application/DomainsTab';
 import { WebhookPage } from './WebhookPage';
 import { SettingsTab } from './application/SettingsTab';
 import { appHref } from '../app/platformMode';
-import { VitalSigns } from './application/VitalSigns';
+import { VitalSigns, isStaticApp } from './application/VitalSigns';
 import { LifecycleRail } from './application/LifecycleRail';
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'deployments', label: 'Deployments' },
-  { id: 'logs', label: 'Logs' },
-  { id: 'metrics', label: 'Metrics' },
-  { id: 'console', label: 'Console' },
+  { id: 'logs', label: 'Logs', container: true },
+  { id: 'metrics', label: 'Metrics', container: true },
+  { id: 'console', label: 'Console', container: true },
   { id: 'environment', label: 'Environment' },
   { id: 'domains', label: 'Domains' },
   { id: 'webhook', label: 'Webhook' },
@@ -66,7 +66,10 @@ export function ApplicationPage() {
   const current = a.currentDeployment;
   const latest = a.latestDeployment;
   const stopped = a.status === 'STOPPED';
-  const activeTab = TABS.some((t) => t.id === tab) ? tab : 'overview';
+  // Static sites have no container, so the tabs about one (logs, metrics, console) are left out.
+  const isStatic = isStaticApp(a);
+  const tabs = TABS.filter((t) => !(isStatic && 'container' in t && t.container));
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : 'overview';
 
   const doAction = (key: string, fn: () => Promise<unknown>, msg: string) => run(key, fn, msg).then(() => app.reload());
 
@@ -79,8 +82,10 @@ export function ApplicationPage() {
       actions={
         <>
           <Button variant="primary" icon={<Icon name="upload" />} onClick={() => setDeployOpen(true)}>Deploy</Button>
-          <Button icon={<Icon name="refresh" />} loading={busy === 'restart'} disabled={!current || stopped}
-            onClick={() => doAction('restart', () => api.applications.restart(id), `${a.name} restarted`)}>Restart</Button>
+          {!isStatic && (
+            <Button icon={<Icon name="refresh" />} loading={busy === 'restart'} disabled={!current || stopped}
+              onClick={() => doAction('restart', () => api.applications.restart(id), `${a.name} restarted`)}>Restart</Button>
+          )}
           {stopped ? (
             <Button icon={<Icon name="media-play" />} loading={busy === 'start'} onClick={() => doAction('start', () => api.applications.start(id), `${a.name} started`)}>Start</Button>
           ) : (
@@ -124,7 +129,7 @@ export function ApplicationPage() {
       )}
       <Tabs value={activeTab} onValueChange={(t) => navigate(t === 'overview' ? `/applications/${id}` : `/applications/${id}/${t}`)}>
         <TabList aria-label="Application sections">
-          {TABS.map((t) => <Tab key={t.id} value={t.id}>{t.label}</Tab>)}
+          {tabs.map((t) => <Tab key={t.id} value={t.id}>{t.label}</Tab>)}
         </TabList>
         <TabPanel value="overview">{activeTab === 'overview' && <OverviewTab detail={detail} />}</TabPanel>
         <TabPanel value="deployments">{activeTab === 'deployments' && <DeploymentsTab detail={detail} />}</TabPanel>
