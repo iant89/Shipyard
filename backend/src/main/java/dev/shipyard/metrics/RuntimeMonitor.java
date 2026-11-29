@@ -4,7 +4,7 @@ import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ApplicationRepository;
 import dev.shipyard.applications.ApplicationStatus;
 import dev.shipyard.applications.ServiceRepository;
-import dev.shipyard.config.PlatformProperties;
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.deployments.Deployment;
 import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.events.EventBus;
@@ -33,19 +33,17 @@ public class RuntimeMonitor {
     private final ServiceRepository services;
     private final ContainerRuntime runtime;
     private final EventBus events;
-    private final PlatformProperties props;
     private final CrashTracker tracker;
 
     public RuntimeMonitor(ApplicationRepository applications, DeploymentRepository deployments, ServiceRepository services,
-                          ContainerRuntime runtime, EventBus events, PlatformProperties props) {
+                          ContainerRuntime runtime, EventBus events, SettingsService settings) {
         this.applications = applications;
         this.deployments = deployments;
         this.services = services;
         this.runtime = runtime;
         this.events = events;
-        this.props = props;
         // N restarts within 10 minutes = crash loop; recovered after 2 minutes without a restart.
-        this.tracker = new CrashTracker(props.crashRestartThreshold(), 10 * 60_000L, 2 * 60_000L);
+        this.tracker = new CrashTracker(() -> settings.current().crashRestartThreshold(), 10 * 60_000L, 2 * 60_000L);
     }
 
     @Scheduled(fixedDelay = 10_000, initialDelay = 10_000)

@@ -274,10 +274,68 @@ export interface PlatformInfo {
   retainDeployments: number;
 }
 
+/** ADMINISTRATOR: everything. DEVELOPER: applications and deployments, not platform settings, users or Shipyard updates. */
+export type UserRole = 'ADMINISTRATOR' | 'DEVELOPER';
+
 export interface AuthStatus {
   setupRequired: boolean;
   authenticated: boolean;
   username: string | null;
+  role?: UserRole | null;
+}
+
+export interface UserView {
+  id: string;
+  username: string;
+  role: UserRole;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+/** Platform settings editable at runtime; each starts from its SHIPYARD_* environment variable. */
+export interface PlatformSettings {
+  baseDomain: string;
+  platformDomain: string;
+  acmeEmail: string;
+  mdns: boolean;
+  concurrentDeployments: number;
+  retainDeployments: number;
+  crashRestartThreshold: number;
+  allowLocalRepositories: boolean;
+  defaultAutoDeploy: boolean;
+  defaultAutoUpdate: boolean;
+  defaultAutoRollback: boolean;
+  defaultCancelStaleBuilds: boolean;
+  defaultDeployOnCreate: boolean;
+  defaultHealthCheckType: 'HTTP' | 'TCP' | 'PROCESS' | 'NONE';
+  defaultHealthCheckTimeoutSeconds: number;
+  defaultRestartPolicy: 'unless-stopped' | 'always' | 'on-failure' | 'no';
+  defaultCpuLimit: number;
+  defaultMemoryLimitMb: number;
+  maxCpuLimit: number;
+  maxMemoryLimitMb: number;
+}
+
+export type SettingKey = keyof PlatformSettings;
+
+/** Environment-only settings: Docker Compose uses them when it starts the containers. */
+export interface EnvironmentSettings {
+  https: boolean;
+  publicUrl: string;
+  dataDir: string;
+  dockerNetwork: string;
+  dockerSubnet: string | null;
+  caddyAdminUrl: string;
+  platformUpstream: string;
+  httpPort: number | null;
+}
+
+export interface SettingsView {
+  values: PlatformSettings;
+  defaults: PlatformSettings;
+  /** Settings saved from the UI; the rest follow the environment. */
+  overridden: SettingKey[];
+  environment: EnvironmentSettings;
 }
 
 export interface PlatformEvent {

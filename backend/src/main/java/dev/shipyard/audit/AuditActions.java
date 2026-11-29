@@ -19,4 +19,8 @@ public final class AuditActions {
     public static final String USER_LOGGED_IN = "USER_LOGGED_IN";
     public static final String BUILD_CACHE_CLEARED = "BUILD_CACHE_CLEARED";
     public static final String CONTAINER_COMMAND = "CONTAINER_COMMAND";
+    public static final String SETTINGS_UPDATED = "SETTINGS_UPDATED";
+    public static final String USER_CREATED = "USER_CREATED";
+    public static final String USER_UPDATED = "USER_UPDATED";
+    public static final String USER_DELETED = "USER_DELETED";
 }

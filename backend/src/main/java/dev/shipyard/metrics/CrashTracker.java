@@ -22,12 +22,17 @@ public final class CrashTracker {
 
     private record State(int lastCount, Deque<Long> restarts, long lastRestartAt) {}
 
-    private final int threshold;
+    private final java.util.function.IntSupplier threshold;
     private final long windowMillis;
     private final long stableForMillis;
     private final Map<String, State> states = new ConcurrentHashMap<>();
 
     public CrashTracker(int threshold, long windowMillis, long stableForMillis) {
+        this(() -> threshold, windowMillis, stableForMillis);
+    }
+
+    /** The threshold is read on every observation, so a changed setting applies immediately. */
+    public CrashTracker(java.util.function.IntSupplier threshold, long windowMillis, long stableForMillis) {
         this.threshold = threshold;
         this.windowMillis = windowMillis;
         this.stableForMillis = stableForMillis;
@@ -57,7 +62,7 @@ public final class CrashTracker {
             restarts.clear();
             return Verdict.HEALTHY;
         }
-        if (!present || (!running && exited) || restarts.size() >= threshold) {
+        if (!present || (!running && exited) || restarts.size() >= threshold.getAsInt()) {
             return currentlyCrashed ? Verdict.UNCHANGED : Verdict.CRASHED;
         }
         return Verdict.UNCHANGED;

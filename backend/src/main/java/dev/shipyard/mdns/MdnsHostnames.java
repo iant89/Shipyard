@@ -3,6 +3,7 @@ package dev.shipyard.mdns;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.shipyard.config.PlatformProperties;
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.storage.StorageLayout;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -34,15 +35,17 @@ public class MdnsHostnames {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final PlatformProperties props;
+    private final SettingsService settings;
     private final StorageLayout layout;
 
-    public MdnsHostnames(PlatformProperties props, StorageLayout layout) {
+    public MdnsHostnames(PlatformProperties props, StorageLayout layout, SettingsService settings) {
         this.props = props;
+        this.settings = settings;
         this.layout = layout;
     }
 
     public boolean enabled() {
-        return props.mdns();
+        return settings.current().mdns();
     }
 
     Path dir() {

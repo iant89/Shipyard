@@ -9,6 +9,8 @@ import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.domains.Domain;
 import dev.shipyard.domains.DomainRepository;
 import dev.shipyard.mdns.MdnsHostnames;
+import dev.shipyard.settings.PlatformSettings;
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.storage.StorageLayout;
 import java.io.IOException;
 import java.net.URI;
@@ -49,10 +51,13 @@ public class CaddyManager {
             .proxy(java.net.ProxySelector.of(null)).build();
     private volatile String lastStatus = "Not applied yet";
     private final MdnsHostnames mdns;
+    private final SettingsService settings;
 
     public CaddyManager(PlatformProperties props, StorageLayout layout, @Lazy ApplicationRepository applications,
-                        @Lazy DeploymentRepository deployments, @Lazy DomainRepository domains, MdnsHostnames mdns) {
+                        @Lazy DeploymentRepository deployments, @Lazy DomainRepository domains, MdnsHostnames mdns,
+                        SettingsService settings) {
         this.mdns = mdns;
+        this.settings = settings;
         this.props = props;
         this.layout = layout;
         this.applications = applications;
@@ -128,13 +133,18 @@ public class CaddyManager {
     }
 
     public String render() {
+        return render(settings.current());
+    }
+
+    /** The Caddyfile these settings would produce (used to preview a change before saving it). */
+    public String render(PlatformSettings s) {
         boolean https = props.https();
         List<CaddyRoute> routes = new ArrayList<>();
         for (Application app : applications.findAll()) {
             List<CaddyRoute.Host> hosts = new ArrayList<>();
             for (Domain d : domains.findByApplication(app.id())) hosts.add(new CaddyRoute.Host(d.hostname(), d.tlsEnabled()));
-            if (props.baseDomain() != null && !props.baseDomain().isBlank()) {
-                String h = app.slug() + "." + props.baseDomain().strip();
+            if (s.hasBaseDomain()) {
+                String h = app.slug() + "." + s.baseDomain();
                 if (hosts.stream().noneMatch(x -> x.hostname().equals(h))) hosts.add(new CaddyRoute.Host(h, https));
             }
             if (hosts.isEmpty()) continue;
@@ -153,7 +163,7 @@ public class CaddyManager {
                 routes.add(new CaddyRoute(app.slug(), hosts, null, current.containerName() + ":" + current.internalPort(), null));
             }
         }
-        return CaddyConfigGenerator.generate(adminDirective(), https, props.acmeEmail(), props.platformDomain(), props.platformUpstream(),
+        return CaddyConfigGenerator.generate(adminDirective(), https, https ? s.acmeEmail() : "", s.platformDomain(), props.platformUpstream(),
                 routes);
     }
 
@@ -165,7 +175,7 @@ public class CaddyManager {
                 if (app.status() == ApplicationStatus.STOPPED
                         || (app.currentDeploymentId() == null && !app.status().isUpdating())) continue;
                 for (Domain d : domains.findByApplication(app.id())) published.add(d.hostname());
-                if (props.baseDomain() != null && !props.baseDomain().isBlank()) published.add(app.slug() + "." + props.baseDomain().strip());
+                if (settings.current().hasBaseDomain()) published.add(app.slug() + "." + settings.current().baseDomain());
             }
             mdns.sync(published);
         } catch (RuntimeException e) {

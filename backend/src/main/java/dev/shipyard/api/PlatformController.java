@@ -1,5 +1,7 @@
 package dev.shipyard.api;
 
+import dev.shipyard.settings.PlatformSettings;
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.api.ApplicationViews.DeploymentSummary;
 import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ApplicationRepository;
@@ -53,10 +55,12 @@ public class PlatformController {
     private final PlatformProperties props;
     private final PublicUrls publicUrls;
     private final MdnsHostnames mdns;
+    private final SettingsService settings;
 
     public PlatformController(ApplicationRepository applications, DeploymentRepository deployments, WebhookEventStore webhookEvents,
                               MetricsService metrics, ContainerRuntime runtime, CaddyManager caddy, AuditService audit, EventBus events,
-                              DetectionService detection, PlatformProperties props, PublicUrls publicUrls, MdnsHostnames mdns) {
+                              DetectionService detection, PlatformProperties props, PublicUrls publicUrls, MdnsHostnames mdns, SettingsService settings) {
+        this.settings = settings;
         this.mdns = mdns;
         this.publicUrls = publicUrls;
         this.applications = applications;
@@ -104,16 +108,20 @@ public class PlatformController {
         // Applications behind Caddy can trust this range as their proxy (e.g. X-Forwarded-For).
         m.put("dockerSubnet", dockerVersion == null ? null : runtime.networkSubnet(props.dockerNetwork()));
         m.put("publicUrl", props.publicUrlNoSlash());
-        m.put("platformDomain", props.platformDomain());
+        PlatformSettings s = settings.current();
+        m.put("platformDomain", s.platformDomain());
         m.put("https", props.https());
         m.put("httpPort", publicUrls.httpPort());
         m.put("mdns", mdns.status());
-        m.put("baseDomain", props.baseDomain());
+        m.put("baseDomain", s.baseDomain());
         m.put("dataDir", props.dataDir());
         m.put("caddyAdminConfigured", props.caddyAdminUrl() != null && !props.caddyAdminUrl().isBlank());
         m.put("caddyStatus", caddy.lastStatus());
-        m.put("workerThreads", props.workerThreads());
-        m.put("retainDeployments", props.retainDeployments());
+        m.put("workerThreads", s.concurrentDeployments());
+        m.put("retainDeployments", s.retainDeployments());
+        m.put("platformUpstream", props.platformUpstream());
+        m.put("caddyAdminUrl", props.caddyAdminUrl());
+        m.put("sourceDir", props.sourceDir());
         return m;
     }
 

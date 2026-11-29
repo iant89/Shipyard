@@ -1,5 +1,7 @@
 package dev.shipyard.api;
 
+import dev.shipyard.settings.PlatformSettings;
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ServiceConfig;
 import dev.shipyard.applications.ServiceRepository;
@@ -43,10 +45,11 @@ public class ApplicationViews {
     private final ServiceRepository services;
     private final MetricsService metrics;
     private final PlatformProperties props;
+    private final SettingsService settings;
     private final PublicUrls publicUrls;
 
     public ApplicationViews(GitRepositoryStore repositories, DeploymentRepository deployments, DomainRepository domains,
-                            ServiceRepository services, MetricsService metrics, PlatformProperties props, PublicUrls publicUrls) {
+                            ServiceRepository services, MetricsService metrics, PlatformProperties props, PublicUrls publicUrls, SettingsService settings) {
         this.publicUrls = publicUrls;
         this.repositories = repositories;
         this.deployments = deployments;
@@ -54,6 +57,7 @@ public class ApplicationViews {
         this.services = services;
         this.metrics = metrics;
         this.props = props;
+        this.settings = settings;
     }
 
     public ApplicationSummary summary(Application a) {
@@ -68,7 +72,8 @@ public class ApplicationViews {
             urls.add(u);
             if (d.primary()) primary = u;
         }
-        if (props.baseDomain() != null && !props.baseDomain().isBlank()) urls.add(publicUrls.url(a.slug() + "." + props.baseDomain().strip(), props.https()));
+        PlatformSettings s = settings.current();
+        if (s.hasBaseDomain()) urls.add(publicUrls.url(a.slug() + "." + s.baseDomain(), props.https()));
         if (primary == null && !urls.isEmpty()) primary = urls.get(0);
         Deployment typed = current != null ? current : latest;
         return new ApplicationSummary(a.id(), a.slug(), a.name(), a.description(), a.status().name(), rv, deployment(current),

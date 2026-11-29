@@ -25,6 +25,8 @@ import dev.shipyard.repositories.GitRepositoryStore;
 import dev.shipyard.repositories.RepositoryManager;
 import dev.shipyard.runtime.ContainerRuntime;
 import dev.shipyard.security.SecretCipher;
+import dev.shipyard.settings.PlatformSettings;
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.storage.StorageLayout;
 import dev.shipyard.webhooks.WebhookService;
 import java.util.List;
@@ -71,13 +73,15 @@ public class ApplicationService {
     private final AuditService audit;
     private final EventBus events;
     private final dev.shipyard.config.PlatformProperties props;
+    private final SettingsService settings;
 
     public ApplicationService(dev.shipyard.config.PlatformProperties props, ApplicationRepository applications, ServiceRepository services, GitRepositoryStore repositories,
                               DeploymentRepository deployments, DeploymentQueue queue, DeploymentService deploymentService,
                               WebhookService webhooks, DomainService domains, EnvironmentService environment, ContainerRuntime runtime,
                               CaddyManager caddy, SecretCipher cipher, StorageLayout layout, RepositoryManager repoManager,
-                              MetricsService metrics, AuditService audit, EventBus events) {
+                              MetricsService metrics, AuditService audit, EventBus events, SettingsService settings) {
         this.props = props;
+        this.settings = settings;
         this.applications = applications;
         this.services = services;
         this.repositories = repositories;
@@ -104,19 +108,23 @@ public class ApplicationService {
         String branch = req.branch() == null || req.branch().isBlank() ? "main" : req.branch().strip();
         String slug = uniqueSlug(req.name());
         String now = Time.now();
+        PlatformSettings defaults = settings.current();
         Application app = new Application(Ids.uuid(), slug, req.name().strip(), blankToNull(req.description()), ApplicationStatus.CREATED,
-                null, req.autoDeploy(), true, true, 1, Boolean.TRUE.equals(req.autoUpdate()), now, now);
+                null, req.autoDeploy(), defaults.defaultAutoRollback(), defaults.defaultCancelStaleBuilds(), 1,
+                req.autoUpdate() == null ? defaults.defaultAutoUpdate() : req.autoUpdate(), now, now);
         applications.insert(app);
 
         ServiceSettings s = req.service() == null ? emptySettings() : req.service();
         services.insert(new ServiceConfig(Ids.uuid(), app.id(), ServiceConfig.DEFAULT_SERVICE, s.projectType(), null, s.buildStrategy(),
                 s.rootDirectory() == null || s.rootDirectory().isBlank() ? "." : s.rootDirectory(), s.installCommand(), s.buildCommand(),
                 s.testCommand(), s.startCommand(), s.outputDirectory(), null, s.runtimeImage(), s.internalPort(),
-                s.healthCheckType() == null ? "HTTP" : s.healthCheckType(), s.healthCheckPath() == null ? "/" : s.healthCheckPath(),
-                s.healthCheckTimeoutSeconds() == null ? 60 : s.healthCheckTimeoutSeconds(), s.cpuLimit() == null ? 1.0 : s.cpuLimit(),
-                s.memoryLimitMb() == null ? 512 : s.memoryLimitMb(), s.restartPolicy() == null ? "unless-stopped" : s.restartPolicy(),
+                s.healthCheckType() == null ? defaults.defaultHealthCheckType() : s.healthCheckType(), s.healthCheckPath() == null ? "/" : s.healthCheckPath(),
+                s.healthCheckTimeoutSeconds() == null ? defaults.defaultHealthCheckTimeoutSeconds() : s.healthCheckTimeoutSeconds(),
+                s.cpuLimit() == null ? defaults.defaultCpuLimit() : s.cpuLimit(),
+                s.memoryLimitMb() == null ? defaults.defaultMemoryLimitMb() : s.memoryLimitMb(),
+                s.restartPolicy() == null ? defaults.defaultRestartPolicy() : s.restartPolicy(),
                 0, now, now, Volumes.normalize(s.volumes())));
-        validateLimits(services.primary(app.id()));
+        validateLimits(services.primary(app.id()), null);
 
         repositories.insert(new GitRepository(Ids.uuid(), app.id(), "GITHUB", url, branch,
                 req.accessToken() == null || req.accessToken().isBlank() ? null : cipher.encrypt(req.accessToken().strip()), now, now));
@@ -167,7 +175,7 @@ public class ApplicationService {
                     s.cpuLimit() == null ? c.cpuLimit() : s.cpuLimit(), s.memoryLimitMb() == null ? c.memoryLimitMb() : s.memoryLimitMb(),
                     s.restartPolicy() == null ? c.restartPolicy() : s.restartPolicy(), c.restartCount(), c.createdAt(), c.updatedAt(),
                     s.volumes() == null ? c.volumes() : Volumes.normalize(s.volumes()));
-            validateLimits(next);
+            validateLimits(next, c);
             services.update(next);
         }
         audit.record(AuditActions.APPLICATION_UPDATED, "APPLICATION", id, Map.of());
@@ -201,7 +209,7 @@ public class ApplicationService {
     }
 
     private String checkUrl(String url) {
-        if (url.startsWith("file://") && !props.allowLocalRepositories()) {
+        if (url.startsWith("file://") && !settings.current().allowLocalRepositories()) {
             throw new BadRequestException("Local repositories are disabled (set SHIPYARD_ALLOW_LOCAL_REPOSITORIES=true)");
         }
         return url;
@@ -214,9 +222,20 @@ public class ApplicationService {
         return slug;
     }
 
-    private static void validateLimits(ServiceConfig s) {
-        if (s.cpuLimit() <= 0 || s.cpuLimit() > 64) throw new BadRequestException("CPU limit must be between 0 and 64 cores");
-        if (s.memoryLimitMb() < 32 || s.memoryLimitMb() > 262_144) throw new BadRequestException("Memory limit must be between 32 MB and 256 GB");
+    /**
+     * The platform maximums apply to new values only: an application created
+     * before a maximum was lowered keeps its limit until someone changes it.
+     */
+    private void validateLimits(ServiceConfig s, ServiceConfig previous) {
+        PlatformSettings limits = settings.current();
+        boolean cpuChanged = previous == null || previous.cpuLimit() != s.cpuLimit();
+        boolean memoryChanged = previous == null || previous.memoryLimitMb() != s.memoryLimitMb();
+        if (s.cpuLimit() <= 0 || (cpuChanged && s.cpuLimit() > limits.maxCpuLimit())) {
+            throw new BadRequestException("CPU limit must be more than 0 and at most " + limits.maxCpuLimit() + " cores (the platform maximum)");
+        }
+        if (s.memoryLimitMb() < 32 || (memoryChanged && s.memoryLimitMb() > limits.maxMemoryLimitMb())) {
+            throw new BadRequestException("Memory limit must be between 32 MB and " + limits.maxMemoryLimitMb() + " MB (the platform maximum)");
+        }
         if (s.internalPort() != null && (s.internalPort() < 1 || s.internalPort() > 65535)) throw new BadRequestException("Invalid port");
         if (s.healthCheckTimeoutSeconds() < 5 || s.healthCheckTimeoutSeconds() > 900) throw new BadRequestException("Health check timeout must be 5-900 seconds");
         if (s.rootDirectory() != null && (s.rootDirectory().contains("..") || s.rootDirectory().startsWith("/"))) {

@@ -60,6 +60,19 @@ export function AddApplicationPage() {
   const toast = useToast();
   const [d, setD] = useState<Draft>(initial);
   const [step, setStep] = useState(0);
+  // Start from the platform's defaults for new applications (Settings > Application defaults).
+  const platformSettings = useResource(() => api.settings.get(), []);
+  const defaults = platformSettings.data?.values;
+  useEffect(() => {
+    if (!defaults) return;
+    setD((x) => ({
+      ...x,
+      autoDeploy: x.autoDeploy === initial.autoDeploy ? defaults.defaultAutoDeploy : x.autoDeploy,
+      autoUpdate: x.autoUpdate === initial.autoUpdate ? defaults.defaultAutoUpdate : x.autoUpdate,
+      cpuLimit: x.cpuLimit === initial.cpuLimit ? defaults.defaultCpuLimit : x.cpuLimit,
+      memoryLimitMb: x.memoryLimitMb === initial.memoryLimitMb ? defaults.defaultMemoryLimitMb : x.memoryLimitMb,
+    }));
+  }, [defaults]);
   const [branches, setBranches] = useState<string[]>([]);
   const [preview, setPreview] = useState<DetectionPreview | null>(null);
   const [detecting, setDetecting] = useState(false);
@@ -128,12 +141,12 @@ export function AddApplicationPage() {
         domains: d.domain.trim() ? [d.domain.trim()] : [],
         service: service(),
         environment: parseEnv(d.env).map((e) => ({ ...e, secret: d.envSecret })),
-        deployNow: true,
+        deployNow: defaults?.defaultDeployOnCreate ?? true,
       });
       const first = created.summary.latestDeployment;
       toast.show({
         title: `${created.summary.name} created`,
-        description: first && d.autoDeploy ? 'The first deployment is building. Set up the GitHub webhook from the Webhook tab.' : 'The first deployment has been queued.',
+        description: !first ? 'Deploy it when you are ready.' : d.autoDeploy ? 'The first deployment is building. Set up the GitHub webhook from the Webhook tab.' : 'The first deployment has been queued.',
         tone: 'success',
       });
       // Land on the first deployment so the build can be watched live.
@@ -288,8 +301,8 @@ export function AddApplicationPage() {
                     {d.healthCheckType === 'HTTP' && (
                       <Input label="Health check path" value={d.healthCheckPath} placeholder={det?.healthCheckPath ?? '/'} onChange={(e) => set('healthCheckPath', e.target.value)} />
                     )}
-                    <NumberInput label="CPU limit" unit="cores" min={0.1} max={64} step={0.5} precision={1} value={d.cpuLimit} onChange={(v) => set('cpuLimit', v)} />
-                    <NumberInput label="Memory limit" unit="MB" min={64} max={262144} step={128} value={d.memoryLimitMb} onChange={(v) => set('memoryLimitMb', v)} />
+                    <NumberInput label="CPU limit" unit="cores" min={0.1} max={defaults?.maxCpuLimit ?? 64} step={0.5} precision={1} value={d.cpuLimit} onChange={(v) => set('cpuLimit', v)} />
+                    <NumberInput label="Memory limit" unit="MB" min={64} max={defaults?.maxMemoryLimitMb ?? 262144} step={128} value={d.memoryLimitMb} onChange={(v) => set('memoryLimitMb', v)} />
                   </FormGroup>
                 )}
                 {effectiveType === 'SERVER' && (

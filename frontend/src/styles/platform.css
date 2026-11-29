@@ -366,3 +366,187 @@ body,
   border-top: 1px solid var(--eui-color-border-subtle);
   min-width: 0;
 }
+
+/* ---------------------------------------------------------------- settings */
+
+.sy-settings {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: var(--eui-space-6);
+  align-items: start;
+}
+
+.sy-settings-content {
+  display: grid;
+  gap: var(--eui-space-4);
+  min-width: 0;
+  max-width: 60rem;
+}
+
+.sy-settings-nav {
+  position: sticky;
+  top: var(--eui-space-4);
+  display: grid;
+  gap: var(--eui-space-4);
+}
+
+.sy-settings-nav-title {
+  display: block;
+  padding: 0 var(--eui-space-3) var(--eui-space-1);
+  font-size: var(--eui-font-size-xs);
+  font-weight: var(--eui-font-weight-semibold);
+  color: var(--eui-color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.sy-settings-nav ul {
+  display: grid;
+  gap: var(--eui-space-0-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sy-settings-nav a {
+  display: flex;
+  align-items: center;
+  gap: var(--eui-space-2);
+  padding: var(--eui-space-2) var(--eui-space-3);
+  border-radius: var(--eui-radius-md);
+  color: var(--eui-color-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sy-settings-nav a:hover {
+  background: var(--eui-color-surface-hover);
+}
+
+.sy-settings-nav a:focus-visible {
+  outline: var(--eui-focus-width) var(--eui-focus-style) var(--eui-color-focus);
+  outline-offset: calc(-1 * var(--eui-focus-width));
+}
+
+.sy-settings-nav a[aria-current='page'] {
+  background: var(--eui-color-surface-selected);
+  color: var(--eui-color-text);
+  font-weight: var(--eui-font-weight-semibold);
+  box-shadow: inset 3px 0 0 var(--eui-color-focus);
+}
+
+/* Narrow screens: the section list becomes a horizontal strip above the content. */
+@media (max-width: 56rem) {
+  .sy-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--eui-space-4);
+  }
+
+  .sy-settings-nav {
+    position: static;
+    display: flex;
+    gap: var(--eui-space-1);
+    overflow-x: auto;
+    padding-bottom: var(--eui-space-1);
+  }
+
+  .sy-settings-nav-group,
+  .sy-settings-nav ul {
+    display: contents;
+  }
+
+  .sy-settings-nav-title {
+    display: none;
+  }
+
+  .sy-settings-nav a[aria-current='page'] {
+    box-shadow: inset 0 -3px 0 var(--eui-color-focus);
+  }
+}
+
+.sy-settings-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--eui-space-2);
+  width: 100%;
+}
+
+.sy-default {
+  display: inline-block;
+  color: var(--eui-color-text-secondary);
+}
+
+.sy-help {
+  margin: var(--eui-space-2) 0 0;
+  color: var(--eui-color-text-secondary);
+  font-size: var(--eui-font-size-sm);
+}
+
+.sy-roles {
+  display: grid;
+  gap: var(--eui-space-2);
+  margin: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.sy-roles > div {
+  padding: var(--eui-space-3);
+  border-radius: var(--eui-radius-md);
+  background: var(--eui-color-surface-alt);
+}
+
+.sy-roles dt {
+  font-weight: var(--eui-font-weight-semibold);
+}
+
+.sy-roles dd {
+  margin: var(--eui-space-1) 0 0;
+  color: var(--eui-color-text-secondary);
+  font-size: var(--eui-font-size-sm);
+}
+
+/* Caddyfile diff in the networking review dialog. */
+.sy-diff {
+  display: grid;
+  margin: 0;
+  max-height: 55vh;
+  overflow: auto;
+  padding: var(--eui-space-2) 0;
+  border: 1px solid var(--eui-color-border-subtle);
+  border-radius: var(--eui-radius-md);
+  background: var(--eui-color-surface-sunken);
+  font-family: var(--eui-font-family-mono);
+  font-size: var(--eui-font-size-sm);
+  line-height: 1.5;
+}
+
+.sy-diff-line {
+  display: block;
+  padding: 0 var(--eui-space-3);
+  white-space: pre;
+}
+
+.sy-diff-line > span {
+  display: inline-block;
+  width: 1.5ch;
+  color: var(--eui-color-text-secondary);
+}
+
+.sy-diff-line[data-kind='added'] {
+  background: var(--eui-color-success-subtle);
+  color: var(--eui-color-success-text);
+}
+
+.sy-diff-line[data-kind='removed'] {
+  background: var(--eui-color-error-subtle);
+  color: var(--eui-color-error-text);
+}
+
+.sy-diff-skip {
+  display: block;
+  padding: var(--eui-space-1) var(--eui-space-3);
+  color: var(--eui-color-text-secondary);
+  font-style: italic;
+}

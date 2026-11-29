@@ -153,7 +153,7 @@ to skip Docker's layer cache for that build only. Normal builds keep using the
 cache. Plain static files are copied directly, so there is no build cache to bypass.
 Dockerfile cache mounts (`RUN --mount=type=cache`) can still be reused.
 
-Use **Settings → Build cache → Clear build cache** to remove unused cache from the
+Use **Settings → Maintenance → Clear build cache** to remove unused cache from the
 shared Docker builder. This can slow future builds, including those outside
 Shipyard, but does not stop apps or delete images or volumes.
 
@@ -199,27 +199,48 @@ created before the subnet was pinned keep their Docker-chosen range until you ru
 
 ## Configuration
 
-All settings are environment variables (see [`config/shipyard.env.example`](config/shipyard.env.example)):
+Shipyard is configured with environment variables (see [`config/shipyard.env.example`](config/shipyard.env.example)).
+Those marked ✎ can also be changed at runtime by an administrator under **Settings**
+(*Networking*, *Deployments & limits*): the variable is the default, and a value saved in
+Settings is stored in the database and wins until you choose **Reset to defaults**.
+The others are read when Docker Compose starts the containers, so they change only in
+`.env` followed by a restart.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SHIPYARD_PUBLIC_URL` | `http://localhost:8080` | Base URL used for webhook URLs |
-| `SHIPYARD_PLATFORM_DOMAIN` | – | Serve the UI through Caddy on this hostname |
-| `SHIPYARD_BASE_DOMAIN` | – | Also serve every app at `<slug>.<base domain>` |
+| `SHIPYARD_PLATFORM_DOMAIN` ✎ | – | Serve the UI through Caddy on this hostname |
+| `SHIPYARD_BASE_DOMAIN` ✎ | – | Also serve every app at `<slug>.<base domain>` |
 | `SHIPYARD_HTTPS` | `false` | Plain HTTP by default; `true` enables automatic TLS certificates on port 443 |
-| `SHIPYARD_ACME_EMAIL` | – | Let's Encrypt account email |
+| `SHIPYARD_ACME_EMAIL` ✎ | – | Let's Encrypt account email |
 | `SHIPYARD_DATA_DIR` | `/var/lib/shipyard` | Database, repositories, artifacts, Caddyfile |
 | `SHIPYARD_CADDY_ADMIN_URL` | – | `unix:/path/admin.sock` or `http://caddy:2019` |
 | `SHIPYARD_DOCKER_NETWORK` | `shipyard` | Network shared by Caddy and applications |
 | `SHIPYARD_DOCKER_SUBNET` | `172.30.0.0/22` | Subnet of that network when it is created (see *Application network*) |
-| `SHIPYARD_WORKER_THREADS` | `2` | Concurrent deployments across applications |
-| `SHIPYARD_RETAIN_DEPLOYMENTS` | `10` | Artifacts kept per application |
-| `SHIPYARD_CRASH_RESTART_THRESHOLD` | `5` | Restarts before an app is marked CRASHED |
+| `SHIPYARD_WORKER_THREADS` ✎ | `2` | Concurrent deployments across applications |
+| `SHIPYARD_RETAIN_DEPLOYMENTS` ✎ | `10` | Artifacts kept per application |
+| `SHIPYARD_CRASH_RESTART_THRESHOLD` ✎ | `5` | Restarts before an app is marked CRASHED |
 | `SHIPYARD_ADMIN_USERNAME` / `_PASSWORD` | – | Create the first admin non-interactively |
-| `SHIPYARD_ALLOW_LOCAL_REPOSITORIES` | `false` | Allow `file://` repositories (development) |
-| `SHIPYARD_MDNS` | `true` | Publish `.local` hostnames of running applications on the LAN with mDNS (see below) |
+| `SHIPYARD_ALLOW_LOCAL_REPOSITORIES` ✎ | `false` | Allow `file://` repositories (development) |
+| `SHIPYARD_MDNS` ✎ | `true` | Publish `.local` hostnames of running applications on the LAN with mDNS (see below) |
 | `SHIPYARD_MDNS_ADDRESS` | – | Address mDNS answers with (default: the server's address on the asking client's network) |
 | `SHIPYARD_HTTP_PORT` | detected | Host port Caddy's HTTP listener is published on. Local hostnames (`devstick.local`, `localhost`, `.lan`, IPs…) get it in their URLs when it isn't 80. Read from the Caddy container when unset |
+
+Changing *Networking* settings shows the resulting Caddyfile change for review before it is
+applied. **Settings → Application defaults** sets what new applications start with
+(deploy on push, automatic updates and rollback, health check, restart policy, CPU and
+memory), and *Deployments & limits* sets the most CPU and memory any one application may get.
+
+### Users and roles
+
+Administrators add people under **Settings → Users** and choose a role:
+
+- **Administrator**: everything, including platform settings, users and Shipyard updates.
+- **Developer**: adds, deploys and manages applications; cannot change platform settings,
+  users, the build cache, Caddy reloads or Shipyard itself.
+
+Role changes and removals apply to existing sessions on their next request. Shipyard
+always keeps at least one administrator, and you cannot change your own role or remove yourself.
 
 ### Backup
 

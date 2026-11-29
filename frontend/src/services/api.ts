@@ -1,6 +1,6 @@
 import type {
   ApplicationDetail, ApplicationMetrics, ApplicationSummary, AuditEvent, AuthStatus, DashboardData, Deployment,
-  DetectionPreview, DetectionResult, Domain, EnvVar, LogLine, MetricSample, PlatformInfo, PlatformUpdateStatus, PlatformVersion, UpdateCheck, WebhookEvent, WebhookTestResult, WebhookView,
+  DetectionPreview, DetectionResult, Domain, EnvVar, LogLine, MetricSample, PlatformInfo, PlatformSettings, PlatformUpdateStatus, SettingsView, UserRole, UserView, PlatformVersion, UpdateCheck, WebhookEvent, WebhookTestResult, WebhookView,
 } from './types';
 
 /** Error raised for non-2xx API responses; `message` carries the server's problem detail. */
@@ -57,6 +57,7 @@ const get = <T>(path: string) => request<T>('GET', path);
 const post = <T>(path: string, body?: unknown) => request<T>('POST', path, body ?? {});
 const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body);
 const del = <T>(path: string) => request<T>('DELETE', path);
+const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body);
 
 export interface ServiceSettings {
   projectType?: string | null;
@@ -118,6 +119,20 @@ export const api = {
     changePassword: (currentPassword: string, newPassword: string) => post<void>('/api/auth/password', { currentPassword, newPassword }),
   },
   dashboard: () => get<DashboardData>('/api/dashboard'),
+  settings: {
+    get: () => get<SettingsView>('/api/settings'),
+    /** Partial update; `null` resets a setting to its environment default. */
+    update: (changes: { [K in keyof PlatformSettings]?: PlatformSettings[K] | null }) => patch<SettingsView>('/api/settings', changes),
+    caddyPreview: (changes: { [K in keyof PlatformSettings]?: PlatformSettings[K] | null }) =>
+      post<{ current: string; proposed: string }>('/api/settings/caddy-preview', changes),
+  },
+  users: {
+    list: () => get<UserView[]>('/api/users'),
+    create: (username: string, password: string, role: UserRole) => post<UserView>('/api/users', { username, password, role }),
+    changeRole: (id: string, role: UserRole) => patch<UserView>(`/api/users/${encodeURIComponent(id)}`, { role }),
+    resetPassword: (id: string, password: string) => post<void>(`/api/users/${encodeURIComponent(id)}/password`, { password }),
+    remove: (id: string) => del<void>(`/api/users/${encodeURIComponent(id)}`),
+  },
   platform: {
     info: () => get<PlatformInfo>('/api/platform/info'),
     caddy: () => get<{ config: string; status: string }>('/api/platform/caddy'),

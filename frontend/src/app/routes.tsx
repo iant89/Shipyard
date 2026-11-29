@@ -25,6 +25,7 @@ export function AppRoutes() {
       <Route path="/activity" element={<ActivityPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/settings/update" element={<PlatformUpdatePage />} />
+      <Route path="/settings/:section" element={<SettingsPage />} />
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

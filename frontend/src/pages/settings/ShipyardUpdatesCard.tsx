@@ -53,7 +53,7 @@ export function ShipyardUpdatesCard() {
         : <StatusIndicator tone="warning">Could not check</StatusIndicator>;
 
   return (
-    <Card id="updates" title="Shipyard updates" headerActions={headerStatus}>
+    <Card id="updates" title="Shipyard updates" headingLevel={2} headerActions={headerStatus}>
       <div className="sy-stack">
         {recent && <PlatformUpdateStrip progress={progress} signedIn />}
         {recent && (

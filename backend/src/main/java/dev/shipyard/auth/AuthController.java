@@ -49,6 +49,7 @@ public class AuthController {
         m.put("setupRequired", users.setupRequired());
         m.put("authenticated", principal != null);
         m.put("username", principal != null ? principal.getName() : null);
+        m.put("role", principal != null ? users.findByUsername(principal.getName()).map(User::role).orElse(null) : null);
         return m;
     }
 
@@ -75,6 +76,7 @@ public class AuthController {
         SecurityContextHolder.setContext(ctx);
         contexts.saveContext(ctx, req, res);
         audit.record(AuditActions.USER_LOGGED_IN, "USER", auth.getName(), Map.of());
+        users.recordLogin(auth.getName());
         return ResponseEntity.ok(Map.of("username", auth.getName()));
     }
 
@@ -89,7 +91,7 @@ public class AuthController {
     @GetMapping("/me")
     Map<String, Object> me(Principal principal) {
         if (principal == null) throw new BadCredentialsException("Not authenticated");
-        return Map.of("username", principal.getName(), "role", "ADMINISTRATOR");
+        return Map.of("username", principal.getName(), "role", users.findByUsername(principal.getName()).map(User::role).orElse(User.DEVELOPER));
     }
 
     @PostMapping("/password")

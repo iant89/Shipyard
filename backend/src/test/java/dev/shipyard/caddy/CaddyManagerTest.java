@@ -32,7 +32,7 @@ class CaddyManagerTest {
 
         PlatformProperties properties = new PlatformProperties(null, null, null, null, null, null, null, null, false, null, null,
                 0, 0, 0, false, null, null, null, null, false, null);
-        CaddyManager manager = new CaddyManager(properties, null, applications, deployments, domains, null);
+        CaddyManager manager = new CaddyManager(properties, null, applications, deployments, domains, null, settings(properties));
 
         String config = manager.render();
 
@@ -42,5 +42,12 @@ class CaddyManagerTest {
                 .contains(" 503")
                 .doesNotContain("Application has not been deployed yet");
         verify(deployments, never()).findById("previous-deployment");
+    }
+
+    /** Settings with nothing saved: every value comes from the properties. */
+    private static dev.shipyard.settings.SettingsService settings(PlatformProperties properties) {
+        dev.shipyard.settings.SettingsService settings = mock(dev.shipyard.settings.SettingsService.class);
+        when(settings.current()).thenReturn(dev.shipyard.settings.SettingsService.defaultsFrom(properties));
+        return settings;
     }
 }

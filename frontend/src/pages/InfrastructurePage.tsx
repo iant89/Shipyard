@@ -1,11 +1,14 @@
 import { Button, Card, CopyButton, DescriptionList, Icon, MessageStrip, Page, StatusIndicator } from '@enterprise-ui/react';
 import { api } from '../services/api';
+import { useSession } from '../state/session';
 import { useResource } from '../hooks/useResource';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { ResourceMetrics } from '../components/ResourceMetrics';
 
 /** Server, container runtime and reverse proxy. */
 export function InfrastructurePage() {
+  // Reloading Caddy is an administrator action.
+  const isAdmin = useSession().status?.role !== 'DEVELOPER';
   const info = useResource(() => api.platform.info(), []);
   const host = useResource(() => api.platform.metrics(), [], { stream: null, refreshOn: ['MetricsUpdated'] });
   const caddy = useResource(() => api.platform.caddy(), [], { stream: null, refreshOn: ['DeploymentHealthy', 'DeploymentRolledBack', 'ApplicationStopped', 'ApplicationStarted'] });
@@ -45,8 +48,10 @@ export function InfrastructurePage() {
               { term: 'Last apply', description: caddy.data?.status ?? '–' },
             ]} />
             <div className="sy-row" style={{ marginTop: 'var(--eui-space-4)' }}>
-              <Button icon={<Icon name="refresh" />} loading={busy === 'reload'}
-                onClick={() => run('reload', () => api.platform.reloadCaddy(), (r) => r.message).then(() => caddy.reload())}>Apply configuration</Button>
+              {isAdmin && (
+                <Button icon={<Icon name="refresh" />} loading={busy === 'reload'}
+                  onClick={() => run('reload', () => api.platform.reloadCaddy(), (r) => r.message).then(() => caddy.reload())}>Apply configuration</Button>
+              )}
             </div>
           </Card>
         </div>

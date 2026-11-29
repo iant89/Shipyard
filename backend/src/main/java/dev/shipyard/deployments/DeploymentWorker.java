@@ -1,11 +1,11 @@
 package dev.shipyard.deployments;
 
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ApplicationRepository;
 import dev.shipyard.applications.ApplicationStatus;
 import dev.shipyard.caddy.CaddyManager;
 import dev.shipyard.common.CancellationToken;
-import dev.shipyard.config.PlatformProperties;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -36,19 +36,20 @@ public class DeploymentWorker {
     private final CaddyManager caddy;
     private final ExecutorService executor;
     private final Map<String, Running> running = new ConcurrentHashMap<>();
-    private final int capacity;
+    private final SettingsService settings;
     private volatile boolean ready;
 
     public DeploymentWorker(DeploymentQueue queue, DeploymentRepository deployments, ApplicationRepository applications,
-                            DeploymentPipeline pipeline, CaddyManager caddy, PlatformProperties props) {
+                            DeploymentPipeline pipeline, CaddyManager caddy, SettingsService settings) {
         this.queue = queue;
         this.deployments = deployments;
         this.applications = applications;
         this.pipeline = pipeline;
         this.caddy = caddy;
-        this.capacity = props.workerThreads();
+        this.settings = settings;
+        // Concurrency is limited in poll() by the live "concurrent deployments" setting, not by the pool size.
         ThreadFactory tf = Thread.ofPlatform().name("deploy-worker-", 1).daemon().factory();
-        this.executor = Executors.newFixedThreadPool(capacity, tf);
+        this.executor = Executors.newCachedThreadPool(tf);
     }
 
     /** Recovers from an unclean shutdown: anything that was mid-flight is marked failed. */
@@ -90,6 +91,7 @@ public class DeploymentWorker {
     @Scheduled(fixedDelay = 2000)
     synchronized void poll() {
         if (!ready) return;
+        int capacity = settings.current().concurrentDeployments();
         for (QueueItem item : queue.runnable()) {
             if (running.size() >= capacity) return;
             if (running.containsKey(item.applicationId())) continue;

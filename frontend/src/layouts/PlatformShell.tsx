@@ -57,7 +57,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     const t = window.setInterval(load, 30 * 60_000);
     window.addEventListener(UPDATE_CHANGED_EVENT, load);
     return () => { window.clearInterval(t); window.removeEventListener(UPDATE_CHANGED_EVENT, load); };
-  }, [location.pathname === '/settings']); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [location.pathname === '/settings/updates']); // eslint-disable-line react-hooks/exhaustive-deps
   const updating = platformVersion?.update?.state === 'RUNNING';
   const updates = platformVersion?.check?.status === 'BEHIND' ? platformVersion.check.behind : 0;
 
@@ -107,11 +107,12 @@ export function PlatformShell({ children }: { children: ReactNode }) {
                 </StatusIndicator>
               ),
             },
-            ...(updating || updates ? [{
+            // Only administrators can update Shipyard; developers still see that an update is running.
+            ...(updating || (updates && status?.role !== 'DEVELOPER') ? [{
               id: 'shipyard-update',
               priority: 2,
               content: (
-                <Button size="sm" variant="tertiary" icon={<Icon name="download" />} onClick={() => navigate(updating ? '/settings/update' : '/settings#updates')}
+                <Button size="sm" variant="tertiary" icon={<Icon name="download" />} onClick={() => navigate(updating ? '/settings/update' : '/settings/updates')}
                   aria-label={updating ? 'Shipyard is updating' : `Shipyard update available (${updates} new commit${updates === 1 ? '' : 's'})`}>
                   {updating ? 'Updating…' : 'Update available'}
                 </Button>

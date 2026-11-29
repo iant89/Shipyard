@@ -1,5 +1,6 @@
 package dev.shipyard.deployments;
 
+import dev.shipyard.settings.SettingsService;
 import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ApplicationRepository;
 import dev.shipyard.caddy.CaddyManager;
@@ -31,15 +32,17 @@ public class PlatformLifecycle {
     private final DeploymentRepository deployments;
     private final StorageLayout layout;
     private final PlatformProperties props;
+    private final SettingsService settings;
 
     public PlatformLifecycle(ContainerRuntime runtime, CaddyManager caddy, ApplicationRepository applications,
-                             DeploymentRepository deployments, StorageLayout layout, PlatformProperties props) {
+                             DeploymentRepository deployments, StorageLayout layout, PlatformProperties props, SettingsService settings) {
         this.runtime = runtime;
         this.caddy = caddy;
         this.applications = applications;
         this.deployments = deployments;
         this.layout = layout;
         this.props = props;
+        this.settings = settings;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -84,7 +87,7 @@ public class PlatformLifecycle {
      */
     @Scheduled(cron = "0 17 3 * * *")
     public void cleanup() {
-        int retain = props.retainDeployments();
+        int retain = settings.current().retainDeployments();
         for (Application app : applications.findAll()) {
             List<Deployment> all = deployments.findByApplication(app.id(), 10_000);
             Set<String> keep = all.stream().limit(retain).map(Deployment::id).collect(Collectors.toSet());

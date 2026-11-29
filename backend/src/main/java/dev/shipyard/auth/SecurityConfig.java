@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -11,6 +12,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -42,17 +44,23 @@ public class SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, SecurityContextRepository contexts) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, SecurityContextRepository contexts, UserRepository users) throws Exception {
         http
             .securityContext(sc -> sc.securityContextRepository(contexts))
+            .addFilterBefore(new CurrentUserFilter(users), AuthorizationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/status", "/api/auth/login", "/api/auth/setup").permitAll()
                 // Webhooks authenticate with HMAC signatures, not sessions.
                 .requestMatchers("/api/webhooks/**").permitAll()
                 .requestMatchers("/actuator/health").permitAll()
                 // Self-update progress survives the restart, which signs everyone out; the log needs a session.
-                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/platform/update/status").permitAll()
-                .requestMatchers("/api/**").hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.GET, "/api/platform/update/status").permitAll()
+                // Developers read settings (the defaults for new applications); only administrators change them.
+                .requestMatchers(HttpMethod.GET, "/api/settings").hasAnyRole(User.ADMINISTRATOR, User.DEVELOPER)
+                .requestMatchers("/api/settings/**", "/api/settings", "/api/users/**", "/api/users").hasRole(User.ADMINISTRATOR)
+                // Shipyard updates, the build cache and Caddy reloads affect the whole platform.
+                .requestMatchers(HttpMethod.POST, "/api/platform/**").hasRole(User.ADMINISTRATOR)
+                .requestMatchers("/api/**").hasAnyRole(User.ADMINISTRATOR, User.DEVELOPER)
                 .anyRequest().permitAll())
             .csrf(csrf -> csrf
                 .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
@@ -62,6 +70,12 @@ public class SecurityConfig {
                 res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 res.setContentType("application/json");
                 res.getWriter().write("{\"status\":401,\"detail\":\"Authentication required\"}");
+            }).accessDeniedHandler((req, res, ex) -> {
+                res.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                res.setContentType("application/json");
+                String detail = ex instanceof org.springframework.security.web.csrf.CsrfException
+                        ? "Invalid or missing CSRF token; reload the page" : "Only administrators can do this";
+                res.getWriter().write("{\"status\":403,\"detail\":\"" + detail + "\"}");
             }))
             .formLogin(f -> f.disable())
             .httpBasic(b -> b.disable())
