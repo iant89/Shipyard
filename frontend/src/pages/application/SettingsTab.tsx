@@ -20,6 +20,7 @@ interface Values {
   projectType: string;
   buildStrategy: string;
   rootDirectory: string;
+  dockerfilePath: string;
   installCommand: string;
   buildCommand: string;
   testCommand: string;
@@ -50,6 +51,7 @@ const fromDetail = (d: ApplicationDetail): Values => ({
   projectType: d.service.projectType ?? '',
   buildStrategy: d.service.buildStrategy ?? '',
   rootDirectory: d.service.rootDirectory === '.' ? '' : d.service.rootDirectory,
+  dockerfilePath: d.service.dockerfilePath ?? '',
   installCommand: d.service.installCommand ?? '',
   buildCommand: d.service.buildCommand ?? '',
   testCommand: d.service.testCommand ?? '',
@@ -90,6 +92,8 @@ export function SettingsTab({ detail, onSaved }: { detail: ApplicationDetail; on
       projectType: nz(v.projectType),
       buildStrategy: nz(v.buildStrategy),
       rootDirectory: nz(v.rootDirectory) ?? '.',
+      // '' clears it on the server (back to <root directory>/Dockerfile).
+      dockerfilePath: v.dockerfilePath.trim(),
       installCommand: nz(v.installCommand),
       buildCommand: nz(v.buildCommand),
       testCommand: nz(v.testCommand),
@@ -143,7 +147,11 @@ export function SettingsTab({ detail, onSaved }: { detail: ApplicationDetail; on
             {detail.summary.repository?.privateRepository && (
               <Switch label="Remove stored token" checked={v.clearToken} onChange={(c) => set('clearToken', c)} />
             )}
-            <Input label="Root directory" value={v.rootDirectory} placeholder="." onChange={(e) => set('rootDirectory', e.target.value)} />
+            <Input label="Root directory" value={v.rootDirectory} placeholder="." onChange={(e) => set('rootDirectory', e.target.value)}
+              description="The folder that contains the application, and the build context." />
+            <Input label="Dockerfile path" value={v.dockerfilePath} placeholder="Dockerfile in the root directory"
+              onChange={(e) => set('dockerfilePath', e.target.value)}
+              description="Relative to the repository root, e.g. infrastructure/docker/Dockerfile.api. It may be outside the root directory." />
           </FormGroup>
         </Card>
 

@@ -79,6 +79,8 @@ export interface ServiceSettings {
   restartPolicy?: string | null;
   /** Container paths kept across deployments; omit to leave unchanged. */
   volumes?: string[] | null;
+  /** Dockerfile relative to the repository root; '' clears it, omit to leave unchanged. */
+  dockerfilePath?: string | null;
 }
 
 export interface CreateApplicationRequest {
@@ -163,8 +165,8 @@ export const api = {
     testApplication: (id: string) => post<ApplicationNetwork>(`${app(id)}/network/test`),
   },
   /** logId: the server streams progress as DetectionLog events carrying it. */
-  detect: (repository: string, branch: string, accessToken?: string, rootDirectory?: string, logId?: string) =>
-    post<DetectionPreview>('/api/detect', { repository, branch, accessToken, rootDirectory, logId }),
+  detect: (repository: string, branch: string, accessToken?: string, rootDirectory?: string, logId?: string, dockerfilePath?: string) =>
+    post<DetectionPreview>('/api/detect', { repository, branch, accessToken, rootDirectory, logId, dockerfilePath }),
   branches: (repository: string, accessToken?: string) => post<string[]>('/api/repositories/branches', { repository, accessToken }),
   applications: {
     list: () => get<ApplicationSummary[]>('/api/applications'),

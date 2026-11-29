@@ -41,7 +41,9 @@ public class ApplicationService {
                                   String runtimeImage, Integer internalPort, String healthCheckType, String healthCheckPath,
                                   Integer healthCheckTimeoutSeconds, Double cpuLimit, Integer memoryLimitMb, String restartPolicy,
                                   /** Container paths to keep across deployments; null leaves them unchanged on update. */
-                                  List<String> volumes) {}
+                                  List<String> volumes,
+                                  /** Dockerfile relative to the repository root; null leaves it unchanged on update, "" clears it. */
+                                  String dockerfilePath) {}
 
     public record EnvInput(String name, String value, boolean secret) {}
 
@@ -118,7 +120,7 @@ public class ApplicationService {
                 s.healthCheckType() == null ? "HTTP" : s.healthCheckType(), s.healthCheckPath() == null ? "/" : s.healthCheckPath(),
                 s.healthCheckTimeoutSeconds() == null ? 60 : s.healthCheckTimeoutSeconds(), s.cpuLimit() == null ? 1.0 : s.cpuLimit(),
                 s.memoryLimitMb() == null ? 512 : s.memoryLimitMb(), s.restartPolicy() == null ? "unless-stopped" : s.restartPolicy(),
-                0, now, now, Volumes.normalize(s.volumes())));
+                0, now, now, Volumes.normalize(s.volumes()), dockerfilePath(s.dockerfilePath())));
         validateLimits(services.primary(app.id()));
 
         repositories.insert(new GitRepository(Ids.uuid(), app.id(), "GITHUB", url, branch,
@@ -169,7 +171,8 @@ public class ApplicationService {
                     s.healthCheckTimeoutSeconds() == null ? c.healthCheckTimeoutSeconds() : s.healthCheckTimeoutSeconds(),
                     s.cpuLimit() == null ? c.cpuLimit() : s.cpuLimit(), s.memoryLimitMb() == null ? c.memoryLimitMb() : s.memoryLimitMb(),
                     s.restartPolicy() == null ? c.restartPolicy() : s.restartPolicy(), c.restartCount(), c.createdAt(), c.updatedAt(),
-                    s.volumes() == null ? c.volumes() : Volumes.normalize(s.volumes()));
+                    s.volumes() == null ? c.volumes() : Volumes.normalize(s.volumes()),
+                    s.dockerfilePath() == null ? c.dockerfilePath() : dockerfilePath(s.dockerfilePath()));
             validateLimits(next);
             services.update(next);
         }
@@ -230,7 +233,25 @@ public class ApplicationService {
     }
 
     private static ServiceSettings emptySettings() {
-        return new ServiceSettings(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        return new ServiceSettings(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    /**
+     * A Dockerfile path relative to the repository root: no absolute paths, no "..", normalized
+     * ("./infrastructure//docker/Dockerfile" → "infrastructure/docker/Dockerfile"). Blank = none.
+     */
+    static String dockerfilePath(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String p = raw.strip().replace('\\', '/');
+        if (p.startsWith("/") || p.matches("^[A-Za-z]:.*")) throw new BadRequestException("Dockerfile path must be relative to the repository root");
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (String part : p.split("/+")) {
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..")) throw new BadRequestException("Dockerfile path must stay inside the repository");
+            parts.add(part);
+        }
+        if (parts.isEmpty()) throw new BadRequestException("Dockerfile path must name a file");
+        return String.join("/", parts);
     }
 
     private static String blankToNull(String s) {
