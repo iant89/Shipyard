@@ -239,7 +239,7 @@ export function AddApplicationPage() {
           },
           {
             id: 'detection',
-            title: 'Framework',
+            title: 'Build',
             description: detecting ? 'Detecting application framework…' : 'Framework and build settings',
             content: detecting ? (
               <>
