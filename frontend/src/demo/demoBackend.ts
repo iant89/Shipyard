@@ -11,8 +11,9 @@ import type { EventTransport } from '../services/events';
 import { appUrl, isLocalHostname } from '../services/format';
 import { createDemoNetwork, type DemoAppInfo } from './demoNetwork';
 import type {
-  ApplicationDetail, ApplicationStatus, ApplicationSummary, AuditEvent, DetectionPreview, DetectionResult, Deployment, DeploymentSource,
-  DeploymentStatus, Domain, EnvVar, LogLine, MetricSample, PlatformEvent, ServiceConfig, WebhookEvent, WebhookView, CommitInfo, UpdateCheck, PlatformUpdateStatus, PlatformVersion,
+  ApplicationDetail, ApplicationStatus, ApplicationSummary, AuditEvent, BuildFileSaveResult, BuildFileView, BuildFilesWorkspace,
+  DetectionPreview, DetectionResult, Deployment, DeploymentSource, DeploymentStatus, Domain, EnvVar, LogLine, MetricSample,
+  PlatformEvent, ServiceConfig, WebhookEvent, WebhookView, CommitInfo, UpdateCheck, PlatformUpdateStatus, PlatformVersion,
 } from '../services/types';
 
 type Api = typeof realApi;
@@ -102,17 +103,34 @@ interface AppState {
 }
 
 const apps: AppState[] = [];
+const EDITABLE_ROOT_FILES = new Set(['Dockerfile', '.dockerignore', 'platform.yml', 'platform.yaml', '.platform.yml', 'Procfile', 'package.json']);
+const buildFileOverrides = new Map<string, Map<string, { content: string; updatedAt: string }>>();
+
+function isDemoEditableBuildFile(path: string): boolean {
+  if (!path || path.length > 512 || path.startsWith('/') || path.includes(String.fromCharCode(92)) || path.includes(':')) return false;
+  const parts = path.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..' || part.length > 255
+    || part.toLowerCase() === '.git' || part.toLowerCase() === '.shipyard' || /[\u0000-\u001f\u007f]/.test(part))) return false;
+  return EDITABLE_ROOT_FILES.has(path)
+    || (path.endsWith('/package.json') && parts.length <= 6)
+    || (path.endsWith('.sh') && parts.length <= 8);
+}
 
 function appInfo(a: AppState): DemoAppInfo {
   const cur = a.deployments.find((d) => d.id === a.currentId);
-  return { id: a.id, slug: a.slug, name: a.name, status: a.status, deployed: !!cur,
-    internal: !cur || a.profile.kind === 'STATIC' ? null : `${cur.containerName}:${a.service.internalPort ?? a.profile.port}` };
+  const internalPort = !cur || a.profile.kind === 'STATIC' ? null : a.service.internalPort ?? a.profile.port ?? 8080;
+  return { id: a.id, slug: a.slug, name: a.name, status: a.status, deployed: !!cur, internalPort,
+    internal: !cur || a.profile.kind === 'STATIC' ? null : `${cur.containerName}:${internalPort}` };
 }
 
 // Local DNS, mDNS and discovery, simulated (created lazily: emit and record are defined below).
 let network: ReturnType<typeof createDemoNetwork> | null = null;
 const demoNetwork = () => network ??= createDemoNetwork({
   apps: () => apps.map(appInfo),
+  updateInternalPort: (applicationId, port) => {
+    const a = findApp(applicationId);
+    a.service.internalPort = port;
+  },
   emit: (type, applicationId, data) => emit(type, applicationId, null, data ?? {}),
   record: (action, resourceType, resourceId, metadata) => record(action, resourceType, resourceId, metadata ?? {}),
 });
@@ -197,6 +215,36 @@ function detection(p: Profile, s?: ServiceConfig): DetectionResult {
     notes: p.strategy === 'PYTHON' ? ['Verify the Python start command; it was inferred from the project layout.']
       : p.strategy === 'DOCKERFILE' ? ['The Dockerfile declares VOLUME /data. Add it under Volumes to keep the data across deployments.'] : [],
     volumes: p.strategy === 'DOCKERFILE' ? ['/data'] : [],
+  };
+}
+
+function demoBuildFileWorkspace(a: AppState): BuildFilesWorkspace {
+  const source = new Map<string, string>();
+  source.set('.dockerignore', 'node_modules\n.git\n.env\n');
+  if (a.profile.strategy === 'DOCKERFILE') {
+    source.set('Dockerfile', 'FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nEXPOSE 8080\nCMD ["node", "server.js"]\n');
+  } else if (a.profile.packageManager === 'npm' || a.profile.packageManager === 'pnpm' || a.profile.packageManager === 'bun') {
+    source.set('package.json', JSON.stringify({
+      name: a.slug,
+      private: true,
+      scripts: { ...(a.profile.build ? { build: a.profile.build } : {}), ...(a.profile.start ? { start: a.profile.start } : {}) },
+    }, null, 2) + '\n');
+    if (a.profile.kind === 'SERVER' && a.profile.start) source.set('Procfile', `web: ${a.profile.start}\n`);
+  } else {
+    source.set('platform.yml', `type: server\nruntime:\n  command: ${a.profile.start ?? 'your start command'}\n  port: ${a.profile.port ?? 8080}\n`);
+  }
+
+  const local = buildFileOverrides.get(a.id) ?? new Map<string, { content: string; updatedAt: string }>();
+  const paths = new Set([...source.keys(), ...local.keys()]);
+  const files: BuildFileView[] = [...paths].sort((x, y) => x.localeCompare(y)).map((path) => {
+    const override = local.get(path);
+    return {
+      path, content: override?.content ?? source.get(path) ?? '', inRepository: source.has(path), overridden: !!override,
+      editable: true, updatedAt: override?.updatedAt ?? null, message: null,
+    };
+  });
+  return {
+    rootDirectory: a.service.rootDirectory || '.', branch: a.branch, commitSha: a.branchCommits[0]?.sha ?? sha(), files,
   };
 }
 
@@ -876,12 +924,34 @@ export function createDemoApi(): Api {
     remove: (id) => wrap(() => {
       const a = findApp(id);
       demoNetwork().release(a.id);
+      buildFileOverrides.delete(a.id);
       apps.splice(apps.indexOf(a), 1);
       record('APPLICATION_DELETED', 'APPLICATION', id, { name: a.name });
       emit('ApplicationUpdated', id, null, { deleted: true });
       return undefined as void;
     }),
     deploy: (id, ref, noCache) => wrap(() => requestDeployment(findApp(id), 'MANUAL', ref, undefined, undefined, noCache)),
+    buildFiles: (id) => wrap(() => demoBuildFileWorkspace(findApp(id))),
+    saveBuildFile: (id, path, content) => wrap(() => {
+      findApp(id);
+      if (!isDemoEditableBuildFile(path)) {
+        throw new DemoError(400, 'Supported files are Dockerfile, .dockerignore, platform.yml variants, Procfile, package.json and .sh startup scripts');
+      }
+      if (content.includes(String.fromCharCode(0))) throw new DemoError(400, 'Binary files are not supported by the editor');
+      if (new TextEncoder().encode(content).length > 256 * 1024) throw new DemoError(400, 'File is too large (maximum 256 KiB)');
+      let local = buildFileOverrides.get(id);
+      if (!local) buildFileOverrides.set(id, (local = new Map()));
+      const updatedAt = iso(now());
+      local.set(path, { content, updatedAt });
+      record('APPLICATION_FILE_CHANGED', 'APPLICATION', id, { path, bytes: new TextEncoder().encode(content).length });
+      return { path, updatedAt } satisfies BuildFileSaveResult;
+    }),
+    resetBuildFile: (id, path) => wrap(() => {
+      findApp(id);
+      if (!isDemoEditableBuildFile(path)) throw new DemoError(400, 'Unsupported build or startup file');
+      const local = buildFileOverrides.get(id);
+      if (local?.delete(path)) record('APPLICATION_FILE_CHANGED', 'APPLICATION', id, { path, change: 'reset-to-repository' });
+    }),
     exec: (id, command, cwd) => wrap(() => {
       const a = findApp(id);
       const cur = a.deployments.find((d) => d.id === a.currentId);

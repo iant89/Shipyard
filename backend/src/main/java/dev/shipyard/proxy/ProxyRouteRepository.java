@@ -27,6 +27,10 @@ public class ProxyRouteRepository {
         return jdbc.query("SELECT * FROM proxy_routes WHERE application_id = ? ORDER BY hostname", MAPPER, applicationId);
     }
 
+    public Optional<ProxyRoute> findById(String id) {
+        return jdbc.query("SELECT * FROM proxy_routes WHERE id = ?", MAPPER, id).stream().findFirst();
+    }
+
     public Optional<ProxyRoute> findByHostname(String hostname) {
         return jdbc.query("SELECT * FROM proxy_routes WHERE hostname = ?", MAPPER, hostname).stream().findFirst();
     }

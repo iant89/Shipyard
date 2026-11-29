@@ -455,3 +455,134 @@ body,
   .sy-progress-ring-spinning svg { animation-duration: 3s; }
   .sy-progress-ring-arc { transition: none; }
 }
+
+/* ----------------------------------------------------------- build file editor */
+
+.sy-build-editor {
+  display: grid;
+  grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
+  gap: var(--eui-space-4);
+  min-width: 0;
+}
+
+.sy-build-file-list {
+  display: grid;
+  align-content: start;
+  gap: var(--eui-space-1);
+  max-height: 68vh;
+  overflow: auto;
+  min-width: 0;
+  padding: var(--eui-space-2);
+  border: 1px solid var(--eui-color-border-subtle);
+  border-radius: var(--eui-radius-md);
+  background: var(--eui-color-surface-sunken);
+}
+
+.sy-build-file-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--eui-space-2);
+  width: 100%;
+  padding: var(--eui-space-2) var(--eui-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--eui-radius-sm);
+  background: transparent;
+  color: var(--eui-color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sy-build-file-item:hover:not(:disabled) {
+  background: var(--eui-color-surface-hover);
+}
+
+.sy-build-file-item[data-selected='true'] {
+  border-color: var(--eui-color-focus);
+  background: var(--eui-color-surface);
+}
+
+.sy-build-file-item:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.sy-build-file-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--eui-font-family-mono);
+  font-size: var(--eui-font-size-sm);
+}
+
+.sy-build-file-tags {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sy-build-file-editor {
+  display: grid;
+  align-content: start;
+  gap: var(--eui-space-3);
+  min-width: 0;
+}
+
+.sy-build-file-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--eui-space-2);
+}
+
+.sy-build-file-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--eui-space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sy-code-editor {
+  box-sizing: border-box;
+  min-height: min(62vh, 42rem);
+  width: 100%;
+  overflow: auto;
+  resize: vertical;
+  white-space: pre;
+  tab-size: 2;
+  font-family: var(--eui-font-family-mono) !important;
+  font-size: var(--eui-font-size-sm) !important;
+  line-height: 1.55;
+}
+
+.sy-build-file-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--eui-space-1) var(--eui-space-3);
+  color: var(--eui-color-text-secondary);
+  font-size: var(--eui-font-size-xs);
+}
+
+.sy-build-files-loading {
+  min-height: 10rem;
+  display: grid;
+  place-items: center;
+  color: var(--eui-color-text-secondary);
+}
+
+@media (max-width: 48rem) {
+  .sy-build-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sy-build-file-list {
+    max-height: 15rem;
+  }
+
+  .sy-code-editor {
+    min-height: 50vh;
+  }
+}

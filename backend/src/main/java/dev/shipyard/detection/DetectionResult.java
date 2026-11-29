@@ -6,7 +6,7 @@ import java.util.List;
  * What the platform detected (or was told) about a project.
  *
  * @param source where the decisive configuration came from:
- *               EXPLICIT, DOCKERFILE, PLATFORM_YML, FRAMEWORK or MANUAL
+ *               EXPLICIT, DOCKERFILE, PLATFORM_YML, PROCFILE, FRAMEWORK or MANUAL
  */
 public record DetectionResult(
         ProjectType projectType,

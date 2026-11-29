@@ -100,6 +100,30 @@ export interface ServiceConfig {
   restartCount: number;
 }
 
+/** A supported build/startup file from Git, optionally replaced by a local Shipyard override. */
+export interface BuildFileView {
+  /** Relative to the application's configured root directory. */
+  path: string;
+  content: string;
+  inRepository: boolean;
+  overridden: boolean;
+  editable: boolean;
+  updatedAt: string | null;
+  message: string | null;
+}
+
+export interface BuildFilesWorkspace {
+  rootDirectory: string;
+  branch: string;
+  commitSha: string;
+  files: BuildFileView[];
+}
+
+export interface BuildFileSaveResult {
+  path: string;
+  updatedAt: string;
+}
+
 export interface Domain {
   id: string;
   applicationId: string;
@@ -473,6 +497,7 @@ export interface ProxyRouteView {
   id: string;
   hostname: string;
   upstream: string | null;
+  upstreamPort: number | null;
   protocol: string;
   applicationId: string;
   application: string | null;

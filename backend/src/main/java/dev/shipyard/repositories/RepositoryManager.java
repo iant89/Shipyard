@@ -6,6 +6,10 @@ import dev.shipyard.common.ProcessRunner;
 import dev.shipyard.config.PlatformProperties;
 import dev.shipyard.security.SecretCipher;
 import dev.shipyard.storage.StorageLayout;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -185,6 +190,97 @@ public class RepositoryManager {
         } finally {
             try { Files.deleteIfExists(tar); } catch (java.io.IOException ignored) { }
         }
+    }
+
+    /** Files and modes in an immutable commit, without checking it out into the shared working tree. */
+    public record TreeEntry(String path, String mode) {}
+
+    public List<TreeEntry> listFiles(String applicationId, String sha) {
+        requireCommit(sha);
+        String out = git(layout.repository(applicationId), Map.of(), "ls-tree", "-r", "-z", "--full-tree", sha);
+        List<TreeEntry> entries = new ArrayList<>();
+        int start = 0;
+        while (start < out.length()) {
+            int end = out.indexOf('\0', start);
+            if (end < 0) break; // Ignore a partial final record if an unusually large tree was truncated.
+            String entry = out.substring(start, end);
+            int tab = entry.indexOf('\t');
+            if (tab > 0) {
+                String[] metadata = entry.substring(0, tab).split(" ");
+                if (metadata.length >= 2 && "blob".equals(metadata[1])) {
+                    entries.add(new TreeEntry(entry.substring(tab + 1), metadata[0]));
+                }
+            }
+            start = end + 1;
+        }
+        return entries;
+    }
+
+    /** Size of a blob in the pinned commit. */
+    public long fileSize(String applicationId, String sha, String path) {
+        requireCommit(sha);
+        String out = git(layout.repository(applicationId), Map.of(), "cat-file", "-s", sha + ":" + path).strip();
+        try {
+            return Long.parseLong(out);
+        } catch (NumberFormatException e) {
+            throw new BadRequestException("Could not read repository file: " + path);
+        }
+    }
+
+    /**
+     * Reads a small UTF-8 blob exactly (including its original newline style).
+     * ProcessRunner is line-oriented, so use a byte stream here rather than
+     * normalising CRLF or adding a final newline to editor contents.
+     */
+    public String readFile(String applicationId, String sha, String path, int maxBytes) {
+        return readFile(applicationId, sha, path, maxBytes, fileSize(applicationId, sha, path));
+    }
+
+    /** Reads using a previously checked blob size, avoiding a second git process while listing files. */
+    public String readFile(String applicationId, String sha, String path, int maxBytes, long size) {
+        if (size < 0 || size > maxBytes) throw new BadRequestException("Repository file is larger than the editor limit: " + path);
+        Path dir = layout.repository(applicationId);
+        Process p;
+        try {
+            p = new ProcessBuilder(props.gitBinary(), "-C", dir.toString(), "show", sha + ":" + path)
+                    .redirectErrorStream(true).start();
+        } catch (IOException e) {
+            throw new ProcessRunner.CommandException("Could not start git show: " + e.getMessage(), -1);
+        }
+        byte[] bytes;
+        try (var in = p.getInputStream()) {
+            bytes = in.readNBytes(maxBytes + 1);
+            if (!p.waitFor(30, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new ProcessRunner.CommandException("git show timed out", -1);
+            }
+        } catch (IOException e) {
+            p.destroyForcibly();
+            throw new ProcessRunner.CommandException("Could not read repository file: " + e.getMessage(), -1);
+        } catch (InterruptedException e) {
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new ProcessRunner.CommandException("Interrupted while reading repository file", -1);
+        }
+        if (p.exitValue() != 0) {
+            String detail = new String(bytes, StandardCharsets.UTF_8).strip();
+            throw new ProcessRunner.CommandException("git show failed for " + path + (detail.isEmpty() ? "" : ": " + detail), p.exitValue());
+        }
+        if (bytes.length > maxBytes || bytes.length != size) {
+            throw new BadRequestException("Repository file changed while it was being read: " + path);
+        }
+        try {
+            String content = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+            if (content.indexOf('\0') >= 0) throw new BadRequestException("Repository file is binary: " + path);
+            return content;
+        } catch (CharacterCodingException e) {
+            throw new BadRequestException("Repository file is not UTF-8 text: " + path);
+        }
+    }
+
+    private static void requireCommit(String sha) {
+        if (sha == null || !SHA.matcher(sha).matches()) throw new BadRequestException("Invalid commit");
     }
 
     public void delete(String applicationId) {

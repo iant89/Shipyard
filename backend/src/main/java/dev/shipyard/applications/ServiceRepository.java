@@ -65,6 +65,10 @@ public class ServiceRepository {
                 s.restartPolicy(), Volumes.serialize(s.volumes()), Time.now(), s.id());
     }
 
+    public void setInternalPort(String id, Integer port) {
+        jdbc.update("UPDATE application_services SET internal_port = ?, updated_at = ? WHERE id = ?", port, Time.now(), id);
+    }
+
     public void setRestartCount(String id, int count) {
         jdbc.update("UPDATE application_services SET restart_count = ? WHERE id = ?", count, id);
     }
