@@ -38,9 +38,12 @@ services:
     networks: [shipyard]
     depends_on: [caddy]
 
-  # mDNS responder: publishes the .local hostnames of running applications (devstick.local, …)
-  # on the LAN. It needs the host network for multicast; Shipyard tells it which names to publish
-  # through the mdns/ data directory. Turn publishing off with SHIPYARD_MDNS=false.
+  # Network agent (mDNS / DNS-SD): publishes <server>.local, the _shipyard._tcp service and the .local
+  # hostnames of running applications (devstick.local, …), browses for other Shipyard servers, and
+  # reports the host's interfaces (Shipyard's own container only sees Docker's). It needs the host
+  # network for multicast; Shipyard and the agent talk through files in the mdns/ data directory.
+  # It shares UDP 5353 with avahi-daemon and never edits Avahi's configuration.
+  # Turn .local application names off with SHIPYARD_MDNS=false; the rest in Settings → Networking.
   mdns:
     build: *shipyard-build   # same image as shipyard (a cache hit), so nothing is pulled
     image: shipyard:latest

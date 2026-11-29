@@ -7,6 +7,7 @@ import { useAsyncAction } from '../hooks/useAsyncAction';
 import { usePreferences } from '../state/preferences';
 import { useSession } from '../state/session';
 import { ShipyardUpdatesCard } from './settings/ShipyardUpdatesCard';
+import { NetworkingSummaryCard } from './settings/NetworkingSummaryCard';
 
 /** Platform settings: appearance (theme, density), account and platform information. */
 export function SettingsPage() {
@@ -89,6 +90,8 @@ export function SettingsPage() {
             <div><Button type="submit" loading={busy === 'pw'}>Change password</Button></div>
           </Form>
         </Card>
+
+        <NetworkingSummaryCard />
 
         <ShipyardUpdatesCard />
 

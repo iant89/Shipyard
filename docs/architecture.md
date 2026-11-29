@@ -27,7 +27,11 @@ Docker daemon on a single server.
 | `runtime` | `ContainerRuntime` abstraction and `DockerRuntime` (docker CLI). Nothing else touches Docker |
 | `deployments` | `DeploymentService` (single entry for every trigger), persistent `DeploymentQueue`, `DeploymentWorker`, `DeploymentPipeline`, `HealthChecker`, cleanup |
 | `webhooks` | `WebhookProvider` abstraction, `GitHubWebhookProvider` (HMAC-SHA256), routing, history |
-| `caddy` | Caddyfile generation and live reload through the admin API |
+| `caddy` | Caddyfile generation, validation (`/adapt`) and live reload through the admin API |
+| `networking` | Server identity, LAN interface detection, mDNS advertisement, service discovery, application LAN hostnames, the deployment → DNS → proxy coordinator and the `NetworkingReconciler` (see [networking.md](networking.md)) |
+| `dns` | `DnsProvider` abstraction (Pi-hole, dnsmasq, manual) and `DnsRecordManager`, which owns Shipyard's records |
+| `proxy` | `ReverseProxyProvider` abstraction (`CaddyReverseProxyProvider`) and `ProxyRouteManager` |
+| `mdns` | The network agent (`MdnsResponder`, host network) and `AgentMdnsProvider`, Shipyard's side of it |
 | `domains`, `environment` | Domains; encrypted environment variables and log masking |
 | `logging` | Build and deployment logs in SQLite, streamed live |
 | `metrics` | Host and container sampling (in-memory history), crash detection |
@@ -40,7 +44,8 @@ SQLite with WAL, schema in `backend/src/main/resources/db/migration`. Tables
 follow the specification: `users`, `applications`, `application_services`,
 `repositories`, `deployments`, `deployment_queue`, `environment_variables`,
 `domains`, `webhooks`, `webhook_events`, `build_logs`, `deployment_logs`,
-`audit_events`.
+`audit_events`, and for networking `server_identity`, `application_hostnames`,
+`dns_records` and `proxy_routes`.
 
 Filesystem (`SHIPYARD_DATA_DIR`):
 

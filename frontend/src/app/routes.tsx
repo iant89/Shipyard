@@ -9,6 +9,8 @@ import { InfrastructurePage } from '../pages/InfrastructurePage';
 import { ActivityPage } from '../pages/ActivityPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { PlatformUpdatePage } from '../pages/PlatformUpdatePage';
+import { NetworkingPage } from '../pages/NetworkingPage';
+import { LocalServersPage } from '../pages/LocalServersPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
 /** Routes (spec section 69). Application sub-pages are tabs of the application object page. */
@@ -25,6 +27,8 @@ export function AppRoutes() {
       <Route path="/activity" element={<ActivityPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/settings/update" element={<PlatformUpdatePage />} />
+      <Route path="/settings/networking" element={<NetworkingPage />} />
+      <Route path="/servers" element={<LocalServersPage />} />
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

@@ -71,12 +71,15 @@ public class ApplicationService {
     private final AuditService audit;
     private final EventBus events;
     private final dev.shipyard.config.PlatformProperties props;
+    private final dev.shipyard.networking.ApplicationNetworkingService networking;
 
     public ApplicationService(dev.shipyard.config.PlatformProperties props, ApplicationRepository applications, ServiceRepository services, GitRepositoryStore repositories,
                               DeploymentRepository deployments, DeploymentQueue queue, DeploymentService deploymentService,
                               WebhookService webhooks, DomainService domains, EnvironmentService environment, ContainerRuntime runtime,
                               CaddyManager caddy, SecretCipher cipher, StorageLayout layout, RepositoryManager repoManager,
-                              MetricsService metrics, AuditService audit, EventBus events) {
+                              MetricsService metrics, AuditService audit, EventBus events,
+                              dev.shipyard.networking.ApplicationNetworkingService networking) {
+        this.networking = networking;
         this.props = props;
         this.applications = applications;
         this.services = services;
@@ -186,6 +189,8 @@ public class ApplicationService {
         }
         // Persistent data goes with the application (the delete dialog says so).
         for (String v : runtime.listVolumes(Volumes.LABEL_APPLICATION, id)) runtime.removeVolume(v);
+        // Proxy route, then the DNS records Shipyard owns, then the hostname (never records Shipyard does not own).
+        networking.release(id);
         applications.delete(id);
         repoManager.delete(id);
         StorageLayout.deleteRecursively(layout.deploymentsDir(id));

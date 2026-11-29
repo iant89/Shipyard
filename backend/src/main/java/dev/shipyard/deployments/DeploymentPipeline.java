@@ -21,6 +21,7 @@ import dev.shipyard.events.EventBus;
 import dev.shipyard.events.EventTypes;
 import dev.shipyard.logging.DeploymentLogger;
 import dev.shipyard.logging.LogService;
+import dev.shipyard.networking.ApplicationNetworkingService;
 import dev.shipyard.repositories.GitRepository;
 import dev.shipyard.repositories.GitRepositoryStore;
 import dev.shipyard.repositories.RepositoryManager;
@@ -71,12 +72,15 @@ public class DeploymentPipeline {
     private final StorageLayout layout;
     private final PlatformProperties props;
     private final WebhookEventStore webhookEvents;
+    private final ApplicationNetworkingService networking;
 
     public DeploymentPipeline(DeploymentRepository deployments, ApplicationRepository applications, ServiceRepository services,
                               GitRepositoryStore repositories, RepositoryManager repoManager, ProjectDetector detector,
                               BuildEngine builds, ContainerRuntime runtime, HealthChecker health, CaddyManager caddy,
                               EnvironmentService environment, LogService logs, EventBus events, AuditService audit,
-                              StorageLayout layout, PlatformProperties props, WebhookEventStore webhookEvents) {
+                              StorageLayout layout, PlatformProperties props, WebhookEventStore webhookEvents,
+                              ApplicationNetworkingService networking) {
+        this.networking = networking;
         this.deployments = deployments;
         this.applications = applications;
         this.services = services;
@@ -184,6 +188,9 @@ public class DeploymentPipeline {
             activate(app, d, out);
             newContainer = null; // now owned by the running deployment
             out.info("Deployment #" + d.number() + " is RUNNING");
+            // LAN hostname: DNS record → proxy route → validation → connectivity. Never fails the deployment;
+            // a problem leaves the application running with its network state DEGRADED.
+            networking.expose(app.id(), out::info);
             audit.record(AuditActions.DEPLOYMENT_COMPLETED, "DEPLOYMENT", d.id(), Map.of("application", app.slug(), "number", d.number()));
             webhookEvents.updateByDeployment(d.id(), "DEPLOYED", null);
             events.publish(EventTypes.DEPLOYMENT_HEALTHY, app.id(), d.id(), Map.of("number", d.number()));
@@ -243,6 +250,7 @@ public class DeploymentPipeline {
             audit.record(AuditActions.DEPLOYMENT_ROLLED_BACK, "DEPLOYMENT", target.id(), Map.of("application", app.slug(), "number", target.number()));
             events.publish(EventTypes.DEPLOYMENT_ROLLED_BACK, app.id(), target.id(), Map.of("number", target.number()));
             out.info("Rollback complete: deployment #" + target.number() + " is RUNNING");
+            networking.expose(app.id(), out::info);
             return "COMPLETED";
         } catch (RuntimeException e) {
             out.error("Rollback failed: " + e.getMessage());

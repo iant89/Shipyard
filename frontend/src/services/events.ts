@@ -7,7 +7,16 @@ export const EVENT_TYPES = [
   'WebhookReceived', 'WebhookProcessed', 'DeploymentRequested', 'DeploymentStatusChanged', 'BuildStarted', 'BuildLog',
   'BuildCompleted', 'DeploymentStarted', 'DeploymentLog', 'DeploymentHealthy', 'DeploymentFailed', 'DeploymentRolledBack', 'DeploymentDeleted',
   'ApplicationStarted', 'ApplicationStopped', 'ApplicationCrashed', 'ApplicationUpdated', 'MetricsUpdated',
+  ...[
+    'network.server.changed', 'network.interface.changed', 'network.ip.changed', 'network.mdns.started', 'network.mdns.stopped',
+    'network.mdns.service.added', 'network.mdns.service.removed', 'network.dns.provider.connected', 'network.dns.provider.disconnected',
+    'network.dns.record.created', 'network.dns.record.updated', 'network.dns.record.deleted', 'network.proxy.route.created',
+    'network.proxy.route.updated', 'network.proxy.route.removed', 'network.proxy.reloaded', 'network.status.changed',
+  ] as const,
 ] as const;
+
+/** Networking events: anything that changes what the Networking page shows. */
+export const NETWORK_EVENTS: readonly string[] = EVENT_TYPES.filter((t) => t.startsWith('network.'));
 
 interface Stream {
   source: EventSource;

@@ -366,3 +366,34 @@ body,
   border-top: 1px solid var(--eui-color-border-subtle);
   min-width: 0;
 }
+
+/* Networking status overview */
+.sy-net-status {
+  display: grid;
+  gap: var(--eui-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.sy-net-status-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--eui-space-1);
+  min-width: 0;
+}
+
+.sy-net-status-label {
+  font-weight: 600;
+}
+
+.sy-net-status-message {
+  color: var(--eui-color-text-secondary);
+  font-size: var(--eui-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Local servers */
+.sy-server-cards {
+  display: grid;
+  gap: var(--eui-space-4);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}

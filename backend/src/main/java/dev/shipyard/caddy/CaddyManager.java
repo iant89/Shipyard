@@ -9,6 +9,8 @@ import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.domains.Domain;
 import dev.shipyard.domains.DomainRepository;
 import dev.shipyard.mdns.MdnsHostnames;
+import dev.shipyard.proxy.ProxyRoute;
+import dev.shipyard.proxy.ProxyRouteTable;
 import dev.shipyard.storage.StorageLayout;
 import java.io.IOException;
 import java.net.URI;
@@ -25,6 +27,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
@@ -35,6 +38,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class CaddyManager {
+    /** A lock rather than synchronized: on JDK 21 a virtual thread blocking inside a monitor pins its carrier thread. */
+    private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
     private static final Logger log = LoggerFactory.getLogger(CaddyManager.class);
 
     public record ReloadResult(boolean applied, String message, String config) {}
@@ -49,9 +54,18 @@ public class CaddyManager {
             .proxy(java.net.ProxySelector.of(null)).build();
     private volatile String lastStatus = "Not applied yet";
     private final MdnsHostnames mdns;
+    private final ProxyRouteTable routeTable;
+    private volatile List<String> platformHosts = List.of();
 
+    public CaddyManager(PlatformProperties props, StorageLayout layout, ApplicationRepository applications,
+                        DeploymentRepository deployments, DomainRepository domains, MdnsHostnames mdns) {
+        this(props, layout, applications, deployments, domains, mdns, null);
+    }
+
+    @Autowired
     public CaddyManager(PlatformProperties props, StorageLayout layout, @Lazy ApplicationRepository applications,
-                        @Lazy DeploymentRepository deployments, @Lazy DomainRepository domains, MdnsHostnames mdns) {
+                        @Lazy DeploymentRepository deployments, @Lazy DomainRepository domains, MdnsHostnames mdns, ProxyRouteTable routeTable) {
+        this.routeTable = routeTable;
         this.mdns = mdns;
         this.props = props;
         this.layout = layout;
@@ -83,47 +97,83 @@ public class CaddyManager {
         });
     }
 
-    public synchronized ReloadResult reload() {
+    /** LAN hostnames the platform UI is also served at (the management hostname). */
+    public void setPlatformHosts(List<String> hosts) {
+        platformHosts = hosts == null ? List.of() : List.copyOf(hosts);
+    }
+
+    public List<String> platformHosts() {
+        return platformHosts;
+    }
+
+    /**
+     * Checks a configuration with Caddy's admin API ({@code POST /adapt}) without applying it.
+     * Without an admin API there is nothing to check against: reported as valid, unverified.
+     */
+    public ReloadResult validate() {
         String config = render();
-        syncMdns();
-        Path file = layout.caddyDir().resolve("Caddyfile");
-        try {
-            Files.writeString(file, config);
-        } catch (IOException e) {
-            log.warn("Could not write {}", file, e);
-        }
         String admin = props.caddyAdminUrl();
-        if (admin == null || admin.isBlank()) {
-            lastStatus = "Caddy admin API not configured; Caddyfile written to " + file;
-            return new ReloadResult(false, lastStatus, config);
-        }
+        if (admin == null || admin.isBlank()) return new ReloadResult(true, "Not verified: Caddy admin API not configured", config);
         try {
-            byte[] body = config.getBytes(StandardCharsets.UTF_8);
-            int status;
-            String response;
-            if (admin.startsWith("unix:")) {
-                var r = UnixSocketHttp.post(Path.of(admin.substring("unix:".length()).replaceFirst("^//", "/")), "/load", "text/caddyfile", body);
-                status = r.status();
-                response = r.body();
-            } else {
-                HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(admin.replaceAll("/$", "") + "/load"))
-                        .timeout(Duration.ofSeconds(30)).header("Content-Type", "text/caddyfile")
-                        .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofString());
-                status = r.statusCode();
-                response = r.body();
-            }
-            if (status >= 200 && status < 300) {
-                lastStatus = "Applied at " + java.time.Instant.now();
-                return new ReloadResult(true, "Caddy configuration applied", config);
-            }
-            lastStatus = "Caddy rejected configuration (HTTP " + status + "): " + response;
-            return new ReloadResult(false, lastStatus, config);
+            var r = post(admin, "/adapt", config.getBytes(StandardCharsets.UTF_8));
+            if (r.status() >= 200 && r.status() < 300) return new ReloadResult(true, "Configuration is valid", config);
+            return new ReloadResult(false, "Caddy rejected the configuration (HTTP " + r.status() + "): " + r.body(), config);
         } catch (IOException e) {
-            lastStatus = "Could not reach Caddy admin API: " + e.getMessage();
-            return new ReloadResult(false, lastStatus, config);
+            return new ReloadResult(false, "Could not reach Caddy admin API: " + e.getMessage(), config);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new ReloadResult(false, "Interrupted", config);
+        }
+    }
+
+    private record AdminResponse(int status, String body) {}
+
+    private AdminResponse post(String admin, String path, byte[] body) throws IOException, InterruptedException {
+        if (admin.startsWith("unix:")) {
+            var r = UnixSocketHttp.post(Path.of(admin.substring("unix:".length()).replaceFirst("^//", "/")), path, "text/caddyfile", body);
+            return new AdminResponse(r.status(), r.body());
+        }
+        HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(admin.replaceAll("/$", "") + path))
+                .timeout(Duration.ofSeconds(30)).header("Content-Type", "text/caddyfile")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofString());
+        return new AdminResponse(r.statusCode(), r.body());
+    }
+
+    public ReloadResult reload() {
+        lock.lock();
+        try {
+            String config = render();
+            syncMdns();
+            Path file = layout.caddyDir().resolve("Caddyfile");
+            try {
+                Files.writeString(file, config);
+            } catch (IOException e) {
+                log.warn("Could not write {}", file, e);
+            }
+            String admin = props.caddyAdminUrl();
+            if (admin == null || admin.isBlank()) {
+                lastStatus = "Caddy admin API not configured; Caddyfile written to " + file;
+                return new ReloadResult(false, lastStatus, config);
+            }
+            try {
+                AdminResponse r = post(admin, "/load", config.getBytes(StandardCharsets.UTF_8));
+                int status = r.status();
+                String response = r.body();
+                if (status >= 200 && status < 300) {
+                    lastStatus = "Applied at " + java.time.Instant.now();
+                    return new ReloadResult(true, "Caddy configuration applied", config);
+                }
+                lastStatus = "Caddy rejected configuration (HTTP " + status + "): " + response;
+                return new ReloadResult(false, lastStatus, config);
+            } catch (IOException e) {
+                lastStatus = "Could not reach Caddy admin API: " + e.getMessage();
+                return new ReloadResult(false, lastStatus, config);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return new ReloadResult(false, "Interrupted", config);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -136,6 +186,15 @@ public class CaddyManager {
             if (props.baseDomain() != null && !props.baseDomain().isBlank()) {
                 String h = app.slug() + "." + props.baseDomain().strip();
                 if (hosts.stream().noneMatch(x -> x.hostname().equals(h))) hosts.add(new CaddyRoute.Host(h, https));
+            }
+            // LAN hostnames (grafana.saturn.home.arpa) share the application's site block, so they get the same
+            // maintenance page, static root or upstream as its other domains.
+            if (routeTable != null) {
+                for (ProxyRoute r : routeTable.forApplication(app.id())) {
+                    if (hosts.stream().noneMatch(x -> x.hostname().equalsIgnoreCase(r.hostname()))) {
+                        hosts.add(new CaddyRoute.Host(r.hostname(), https && r.tlsEnabled()));
+                    }
+                }
             }
             if (hosts.isEmpty()) continue;
             if (app.status().isUpdating()) {
@@ -154,7 +213,7 @@ public class CaddyManager {
             }
         }
         return CaddyConfigGenerator.generate(adminDirective(), https, props.acmeEmail(), props.platformDomain(), props.platformUpstream(),
-                routes);
+                platformHosts, routes);
     }
 
     /** .local hostnames of running or updating applications are published with mDNS; the rest withdrawn. */

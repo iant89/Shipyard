@@ -84,7 +84,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   };
   const routes: Record<string, string> = {
     dashboard: '/', 'apps-all': '/applications', 'apps-running': '/applications?status=RUNNING', 'apps-failed': '/applications?status=FAILED',
-    deployments: '/deployments', infrastructure: '/infrastructure', activity: '/activity', settings: '/settings',
+    deployments: '/deployments', infrastructure: '/infrastructure', servers: '/servers', activity: '/activity', settings: '/settings',
   };
   const unread = notices.filter((n) => !n.read).length;
 
@@ -173,6 +173,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
             </NavigationItem>
             <NavigationItem id="deployments" label="Deployments" icon={<Icon name="process" />} href={appHref("/deployments")} />
             <NavigationItem id="infrastructure" label="Infrastructure" icon={<Icon name="it-host" />} href={appHref("/infrastructure")} />
+            <NavigationItem id="servers" label="Local servers" icon={<Icon name="it-system" />} href={appHref("/servers")} />
             <NavigationItem id="activity" label="Activity" icon={<Icon name="history" />} href={appHref("/activity")} />
           </NavigationGroup>
         </SideNavigation>
