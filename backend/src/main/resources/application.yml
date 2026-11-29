@@ -59,6 +59,23 @@ shipyard:
   http-port: ${SHIPYARD_HTTP_PORT:}
   mdns: ${SHIPYARD_MDNS:true}
   docker-subnet: ${SHIPYARD_DOCKER_SUBNET:}
+  # Local DNS, mDNS and service discovery (Settings → Networking overrides these).
+  network:
+    hostname: ${SHIPYARD_SERVER_HOSTNAME:}
+    dns-domain: ${SHIPYARD_DNS_DOMAIN:home.arpa}
+    lan-interface: ${SHIPYARD_LAN_INTERFACE:}
+    lan-address: ${SHIPYARD_LAN_ADDRESS:}
+    dns-provider: ${SHIPYARD_DNS_PROVIDER:manual}
+    pihole-url: ${SHIPYARD_PIHOLE_URL:}
+    pihole-password: ${SHIPYARD_PIHOLE_PASSWORD:}
+    dnsmasq-hosts-file: ${SHIPYARD_DNSMASQ_HOSTS_FILE:}
+    discovery-offline-seconds: ${SHIPYARD_DISCOVERY_OFFLINE_SECONDS:120}
+    advertised-port: ${SHIPYARD_ADVERTISED_PORT:}
+    advertised-protocol: ${SHIPYARD_ADVERTISED_PROTOCOL:}
+    address-check-seconds: ${SHIPYARD_NETWORK_ADDRESS_CHECK_SECONDS:30}
+    dns-check-seconds: ${SHIPYARD_NETWORK_DNS_CHECK_SECONDS:60}
+    proxy-check-seconds: ${SHIPYARD_NETWORK_PROXY_CHECK_SECONDS:30}
+    proxy-test-url: ${SHIPYARD_PROXY_TEST_URL:http://caddy:80}
 
 logging:
   level:

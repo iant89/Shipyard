@@ -158,7 +158,9 @@ class PlatformIntegrationTest {
         assertThat(Files.readString(dist)).contains("v1");
         assertThat(Files.readSymbolicLink(dataDir.resolve("deployments").resolve(appId).resolve("current")).toString()).isEqualTo("001");
         String caddyfile = Files.readString(dataDir.resolve("caddy").resolve("Caddyfile"));
-        assertThat(caddyfile).contains("site.example.com {").contains("/deployments/" + appId + "/001/dist");
+        // The application's LAN hostname (my-site.<server>.home.arpa) shares its site block.
+        assertThat(caddyfile).containsPattern("site\\.example\\.com, http://my-site\\.[a-z0-9-]+\\.home\\.arpa \\{")
+                .contains("/deployments/" + appId + "/001/dist");
 
         mvc.perform(get("/api/applications/" + appId).session(session)).andExpect(jsonPath("$.summary.status").value("RUNNING"));
         // Secrets are masked in API responses

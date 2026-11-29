@@ -117,6 +117,8 @@ export interface ApplicationDetail {
   cancelStaleBuilds: boolean;
   buildConcurrency: number;
   createdAt: string;
+  /** LAN hostname (grafana.saturn.home.arpa) and its DNS / proxy state; null if networking could not be read. */
+  network?: ApplicationNetwork | null;
 }
 
 export interface DetectionResult {
@@ -331,4 +333,199 @@ export interface PlatformVersion {
   /** Why updating from the UI is unavailable. */
   reason: string | null;
   update: PlatformUpdateStatus | null;
+}
+
+// ------------------------------------------------------------------ networking (local DNS, mDNS, discovery)
+
+export type ComponentHealth = 'HEALTHY' | 'DEGRADED' | 'UNAVAILABLE' | 'DISABLED';
+
+export interface ComponentStatus {
+  health: ComponentHealth;
+  message: string;
+  checkedAt: string;
+}
+
+export interface ServerIdentity {
+  /** Persistent UUID; never changes with the address or hostname. */
+  id: string;
+  hostname: string;
+  /** True when set in Shipyard rather than taken from the operating system. */
+  configured: boolean;
+  osHostname: string | null;
+  mdnsHostname: string;
+  dnsDomain: string;
+  fqdn: string;
+  /** LAN address DNS records point to; null when unknown. */
+  primaryAddress: string | null;
+  lanInterface: string | null;
+  detectedAddresses: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NetworkInterfaceInfo {
+  name: string;
+  index: number;
+  up: boolean;
+  loopback: boolean;
+  multicast: boolean;
+  mac: string | null;
+  ipv4: string[];
+  ipv6: string[];
+  defaultRoute: boolean;
+  kind: 'ETHERNET' | 'WIFI' | 'VPN' | 'DOCKER' | 'VIRTUAL' | 'LOOPBACK' | 'OTHER';
+  candidate: boolean;
+}
+
+export interface InterfaceSnapshot {
+  /** agent = the host's interfaces from the mDNS agent; local = this process; container = only Shipyard's container. */
+  source: 'agent' | 'local' | 'container';
+  interfaces: NetworkInterfaceInfo[];
+  preferred: NetworkInterfaceInfo | null;
+  primaryAddress: string | null;
+  addressSource: 'configured' | 'interface' | 'unknown';
+  warnings: string[];
+}
+
+export type DnsProviderName = 'manual' | 'pihole' | 'dnsmasq';
+
+export interface NetworkSettings {
+  dnsDomain: string;
+  lanInterface: string | null;
+  lanAddress: string | null;
+  dnsProvider: DnsProviderName;
+  piholeUrl: string | null;
+  piholePasswordSet: boolean;
+  dnsmasqHostsFile: string;
+  automaticDns: boolean;
+  automaticMdns: boolean;
+  automaticDiscovery: boolean;
+  applicationHostnames: boolean;
+  managementHostname: boolean;
+  discoveryOfflineSeconds: number;
+}
+
+export interface NetworkSettingsPatch {
+  dnsDomain?: string;
+  lanInterface?: string;
+  lanAddress?: string;
+  dnsProvider?: DnsProviderName;
+  piholeUrl?: string;
+  /** Write-only. */
+  piholePassword?: string;
+  clearPiholePassword?: boolean;
+  dnsmasqHostsFile?: string;
+  automaticDns?: boolean;
+  automaticMdns?: boolean;
+  automaticDiscovery?: boolean;
+  applicationHostnames?: boolean;
+  managementHostname?: boolean;
+  discoveryOfflineSeconds?: number;
+}
+
+export interface MdnsView {
+  status: ComponentStatus;
+  provider: string;
+  hostname: string;
+  /** PUBLISHED, SYSTEM (Avahi publishes it), CONFLICT, PROBING or DISABLED */
+  hostnameState: string | null;
+  hostnameDetail: string;
+  interfaceName: string | null;
+  advertisedServices: string[];
+  otherResponders: number;
+  enabled: boolean;
+}
+
+export interface NetworkStatus {
+  identity: ServerIdentity;
+  settings: NetworkSettings;
+  components: Record<'identity' | 'interfaces' | 'mdns' | 'discovery' | 'dns' | 'proxy', ComponentStatus>;
+  interfaces: InterfaceSnapshot;
+  mdns: MdnsView;
+  dnsProvider: DnsProviderName | string;
+  dnsProviderName: string;
+  dnsAuthoritative: boolean;
+  managedRecords: number;
+  proxyProvider: string;
+  proxyRoutes: number;
+  discoveredServers: number;
+  managementHostname: string | null;
+  lastReconciledAt: string | null;
+  lastReconcileErrors: string[];
+}
+
+export interface DnsRecordView {
+  id: string;
+  hostname: string;
+  type: string;
+  value: string;
+  application: string | null;
+  applicationId: string | null;
+  /** ACTIVE, MANUAL, CONFLICT, ERROR, PENDING */
+  status: string;
+  detail: string | null;
+  managed: boolean;
+  provider: string | null;
+  updatedAt: string;
+}
+
+export interface ProxyRouteView {
+  id: string;
+  hostname: string;
+  upstream: string | null;
+  protocol: string;
+  applicationId: string;
+  application: string | null;
+  enabled: boolean;
+  tlsEnabled: boolean;
+  status: string;
+  detail: string | null;
+  updatedAt: string;
+}
+
+export interface ProxyView {
+  provider: string;
+  managed: boolean;
+  status: ComponentStatus;
+  platformHostnames: string[];
+  routes: ProxyRouteView[];
+}
+
+export interface DiscoveredServer {
+  serverId: string;
+  name: string;
+  hostname: string;
+  mdnsHostname: string | null;
+  ipAddresses: string[];
+  port: number;
+  version: string | null;
+  protocol: string;
+  api: string | null;
+  fqdn: string | null;
+  services: string[];
+  url: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  status: 'ONLINE' | 'OFFLINE' | 'UNKNOWN';
+}
+
+/** An application's LAN hostname and how far its exposure got. */
+export interface ApplicationNetwork {
+  applicationId: string;
+  hostname: string | null;
+  custom: boolean;
+  enabled: boolean;
+  generatedHostname: string;
+  /** READY, DEGRADED, PENDING (not deployed yet) or DISABLED */
+  state: 'READY' | 'DEGRADED' | 'PENDING' | 'DISABLED';
+  detail: string | null;
+  steps: string[];
+  dnsStatus: string;
+  dnsDetail: string | null;
+  dnsAddress: string | null;
+  proxyStatus: string;
+  proxyDetail: string | null;
+  internalAddress: string | null;
+  url: string | null;
+  tlsEnabled: boolean;
 }

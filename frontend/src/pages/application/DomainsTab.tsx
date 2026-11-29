@@ -5,6 +5,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import type { ApplicationDetail, Domain } from '../../services/types';
 import { appUrl, formatDateTime, isLocalHostname, localHostnameHelp } from '../../services/format';
 import { useResource } from '../../hooks/useResource';
+import { LanHostnameCard } from './LanHostnameCard';
 
 /** Domain management (spec section 28). Caddy obtains certificates automatically for TLS domains. */
 export function DomainsTab({ detail, onChange }: { detail: ApplicationDetail; onChange: () => void }) {
@@ -54,6 +55,7 @@ export function DomainsTab({ detail, onChange }: { detail: ApplicationDetail; on
 
   return (
     <div className="sy-stack">
+      <LanHostnameCard detail={detail} />
       <MessageStrip tone="information">
         Point each hostname's DNS (A/AAAA record) at this server. With HTTPS on, Caddy requests and renews the TLS certificate automatically;
         turn it off for LAN-only names such as <code className="sy-mono">app.home.arpa</code>.

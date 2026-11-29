@@ -10,6 +10,7 @@ import dev.shipyard.domains.Domain;
 import dev.shipyard.domains.DomainRepository;
 import dev.shipyard.domains.PublicUrls;
 import dev.shipyard.metrics.MetricSample;
+import dev.shipyard.networking.ApplicationNetworkingService;
 import dev.shipyard.metrics.MetricsService;
 import dev.shipyard.repositories.GitRepository;
 import dev.shipyard.repositories.GitRepositoryStore;
@@ -30,7 +31,8 @@ public class ApplicationViews {
                                      boolean autoDeploy, boolean autoUpdate, String updatedAt) {}
 
     public record ApplicationDetail(ApplicationSummary summary, ServiceConfig service, List<Domain> domains, boolean autoRollback,
-                                    boolean cancelStaleBuilds, int buildConcurrency, String createdAt) {}
+                                    boolean cancelStaleBuilds, int buildConcurrency, String createdAt,
+                                    ApplicationNetworkingService.Exposure network) {}
 
     public record DeploymentSummary(String id, int number, String commitSha, String commitMessage, String commitAuthor, String branch,
                                     String source, String status, String buildStatus, String runtimeStatus, String projectType,
@@ -44,9 +46,12 @@ public class ApplicationViews {
     private final MetricsService metrics;
     private final PlatformProperties props;
     private final PublicUrls publicUrls;
+    private final ApplicationNetworkingService networking;
 
     public ApplicationViews(GitRepositoryStore repositories, DeploymentRepository deployments, DomainRepository domains,
-                            ServiceRepository services, MetricsService metrics, PlatformProperties props, PublicUrls publicUrls) {
+                            ServiceRepository services, MetricsService metrics, PlatformProperties props, PublicUrls publicUrls,
+                            ApplicationNetworkingService networking) {
+        this.networking = networking;
         this.publicUrls = publicUrls;
         this.repositories = repositories;
         this.deployments = deployments;
@@ -69,6 +74,8 @@ public class ApplicationViews {
             if (d.primary()) primary = u;
         }
         if (props.baseDomain() != null && !props.baseDomain().isBlank()) urls.add(publicUrls.url(a.slug() + "." + props.baseDomain().strip(), props.https()));
+        String lan = lanUrl(a.id());
+        if (lan != null && !urls.contains(lan)) urls.add(lan);
         if (primary == null && !urls.isEmpty()) primary = urls.get(0);
         Deployment typed = current != null ? current : latest;
         return new ApplicationSummary(a.id(), a.slug(), a.name(), a.description(), a.status().name(), rv, deployment(current),
@@ -78,7 +85,21 @@ public class ApplicationViews {
 
     public ApplicationDetail detail(Application a) {
         return new ApplicationDetail(summary(a), services.primary(a.id()), domains.findByApplication(a.id()), a.autoRollback(),
-                a.cancelStaleBuilds(), a.buildConcurrency(), a.createdAt());
+                a.cancelStaleBuilds(), a.buildConcurrency(), a.createdAt(), network(a.id()));
+    }
+
+    /** The LAN URL (http://grafana.saturn.home.arpa) once its route is active. */
+    private String lanUrl(String applicationId) {
+        ApplicationNetworkingService.Exposure e = network(applicationId);
+        return e != null && e.url() != null && "ACTIVE".equals(e.proxyStatus()) ? e.url() : null;
+    }
+
+    private ApplicationNetworkingService.Exposure network(String applicationId) {
+        try {
+            return networking.view(applicationId);
+        } catch (RuntimeException e) {
+            return null; // networking problems never break the application views
+        }
     }
 
     public static DeploymentSummary deployment(Deployment d) {

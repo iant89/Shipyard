@@ -1,6 +1,8 @@
 import type {
   ApplicationDetail, ApplicationMetrics, ApplicationSummary, AuditEvent, AuthStatus, DashboardData, Deployment,
   DetectionPreview, DetectionResult, Domain, EnvVar, LogLine, MetricSample, PlatformInfo, PlatformUpdateStatus, PlatformVersion, UpdateCheck, WebhookEvent, WebhookTestResult, WebhookView,
+  ApplicationNetwork, ComponentStatus, DiscoveredServer, DnsProviderName, DnsRecordView, InterfaceSnapshot, MdnsView, NetworkSettings,
+  NetworkSettingsPatch, NetworkStatus, ProxyView, ServerIdentity,
 } from './types';
 
 /** Error raised for non-2xx API responses; `message` carries the server's problem detail. */
@@ -131,6 +133,34 @@ export const api = {
     activity: (limit = 100) => get<AuditEvent[]>(`/api/activity?limit=${limit}`),
     deployments: (limit = 100) => get<Deployment[]>(`/api/deployments?limit=${limit}`),
     webhookEvents: (limit = 50) => get<WebhookEvent[]>(`/api/webhook-events?limit=${limit}`),
+  },
+  network: {
+    status: () => get<NetworkStatus>('/api/network'),
+    interfaces: () => get<InterfaceSnapshot>('/api/network/interfaces'),
+    identity: () => get<ServerIdentity>('/api/network/identity'),
+    /** Empty or null hostname returns to the operating system's. */
+    setHostname: (hostname: string | null) => put<ServerIdentity>('/api/network/identity', { hostname }),
+    settings: () => get<NetworkSettings>('/api/network/settings'),
+    updateSettings: (patch: NetworkSettingsPatch) => put<NetworkSettings>('/api/network/settings', patch),
+    dns: () => get<{ provider: DnsProviderName; providerName: string; authoritative: boolean; domain: string; status: ComponentStatus;
+      managedRecords: number; automatic: boolean }>('/api/network/dns'),
+    testDns: () => post<{ ok: boolean; message: string }>('/api/network/dns/test'),
+    dnsRecords: () => get<DnsRecordView[]>('/api/network/dns/records'),
+    reconcileDns: () => post<{ created: number; updated: number; deleted: number; conflicts: number; errors: number }>('/api/network/dns/reconcile'),
+    mdns: () => get<MdnsView>('/api/network/mdns'),
+    startMdns: () => post<MdnsView>('/api/network/mdns/start'),
+    stopMdns: () => post<MdnsView>('/api/network/mdns/stop'),
+    discovery: () => get<{ status: ComponentStatus; servers: DiscoveredServer[] }>('/api/network/discovery'),
+    refreshDiscovery: () => post<{ status: ComponentStatus; servers: DiscoveredServer[] }>('/api/network/discovery/refresh'),
+    proxy: () => get<ProxyView>('/api/network/proxy'),
+    reconcileProxy: () => post<ProxyView>('/api/network/proxy/reconcile'),
+    reconcile: () => post<NetworkStatus>('/api/network/reconcile'),
+    application: (id: string) => get<ApplicationNetwork>(`${app(id)}/network`),
+    /** hostname: a custom name, '' for the generated one, undefined to keep; enabled toggles the hostname. */
+    updateApplication: (id: string, body: { hostname?: string; enabled?: boolean }) => put<ApplicationNetwork>(`${app(id)}/network`, body),
+    checkHostname: (id: string, hostname: string) =>
+      post<{ hostname: string; available: boolean; problems: string[] }>(`${app(id)}/network/check`, { hostname }),
+    testApplication: (id: string) => post<ApplicationNetwork>(`${app(id)}/network/test`),
   },
   detect: (repository: string, branch: string, accessToken?: string, rootDirectory?: string) =>
     post<DetectionPreview>('/api/detect', { repository, branch, accessToken, rootDirectory }),

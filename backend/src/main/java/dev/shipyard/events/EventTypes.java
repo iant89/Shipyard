@@ -22,4 +22,24 @@ public final class EventTypes {
     public static final String APPLICATION_CRASHED = "ApplicationCrashed";
     public static final String APPLICATION_UPDATED = "ApplicationUpdated";
     public static final String METRICS_UPDATED = "MetricsUpdated";
+
+    // Networking (see dev.shipyard.networking). Dotted names are the SSE event names.
+    public static final String SERVER_IDENTITY_CHANGED = "network.server.changed";
+    public static final String NETWORK_INTERFACE_CHANGED = "network.interface.changed";
+    public static final String IP_ADDRESS_CHANGED = "network.ip.changed";
+    public static final String MDNS_STARTED = "network.mdns.started";
+    public static final String MDNS_STOPPED = "network.mdns.stopped";
+    public static final String MDNS_SERVICE_ADDED = "network.mdns.service.added";
+    public static final String MDNS_SERVICE_REMOVED = "network.mdns.service.removed";
+    public static final String DNS_PROVIDER_CONNECTED = "network.dns.provider.connected";
+    public static final String DNS_PROVIDER_DISCONNECTED = "network.dns.provider.disconnected";
+    public static final String DNS_RECORD_CREATED = "network.dns.record.created";
+    public static final String DNS_RECORD_UPDATED = "network.dns.record.updated";
+    public static final String DNS_RECORD_DELETED = "network.dns.record.deleted";
+    public static final String PROXY_ROUTE_CREATED = "network.proxy.route.created";
+    public static final String PROXY_ROUTE_UPDATED = "network.proxy.route.updated";
+    public static final String PROXY_ROUTE_DELETED = "network.proxy.route.removed";
+    public static final String PROXY_CONFIGURATION_RELOADED = "network.proxy.reloaded";
+    /** Any change to the networking status snapshot (component health, settings). */
+    public static final String NETWORK_STATUS_CHANGED = "network.status.changed";
 }

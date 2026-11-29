@@ -197,6 +197,32 @@ Infrastructure shows the subnet in use. The network is created by `scripts/netwo
 created before the subnet was pinned keep their Docker-chosen range until you run
 `sudo scripts/pin-network-subnet.sh` from the checkout (about a minute of downtime).
 
+## Local DNS, mDNS and service discovery
+
+Every application gets a hostname on your LAN, `<slug>.<server>.<domain>`, for example
+`grafana.saturn.home.arpa`, and Shipyard keeps the DNS record and the Caddy route for it
+in step with deployments, renames, removals and IP changes. Open **Settings → Networking**:
+
+- **Server identity**: the hostname (`saturn`, by default the operating system's), its mDNS
+  name `saturn.local` and FQDN `saturn.home.arpa`, and a server ID that never changes.
+- **LAN interface**: detected from the default route (Docker bridges and VPNs are never chosen
+  automatically, `eth0` is never assumed); pick another, or pin a LAN address.
+- **Local DNS**: `home.arpa` by default (configurable; `.local` is refused because it belongs to
+  mDNS). Providers: **Pi-hole** (v6 or v5; password stored encrypted), **dnsmasq** (a hosts file
+  Shipyard owns a marked block of; load it with `hostsdir=`), or **manual**, where Shipyard lists
+  the records to add yourself (or one wildcard `*.saturn.home.arpa`).
+- **mDNS**: publishes `saturn.local` and the DNS-SD service `_shipyard._tcp` (TXT: version,
+  serverId, hostname, protocol, api) on the LAN interface only. If Avahi already publishes the
+  hostname, Shipyard leaves it to Avahi and never touches Avahi's configuration.
+- **Service discovery**: other Shipyard servers appear under **Local servers**. Discovery is a
+  hint, not authentication; nothing is trusted or run because a server was found.
+
+A deployment goes DNS record → proxy route → validate → reload → connectivity check. If the proxy
+step fails, the DNS record it created is removed again; if DNS fails, the hostname is not routed.
+The application keeps running either way and its network state shows **Degraded** with the reason;
+a reconciler retries every 30–60 seconds. Shipyard never changes or deletes a DNS record it did not
+create, and an application's own domains are unaffected. Details: [docs/networking.md](docs/networking.md).
+
 ## Configuration
 
 All settings are environment variables (see [`config/shipyard.env.example`](config/shipyard.env.example)):
@@ -219,6 +245,12 @@ All settings are environment variables (see [`config/shipyard.env.example`](conf
 | `SHIPYARD_ALLOW_LOCAL_REPOSITORIES` | `false` | Allow `file://` repositories (development) |
 | `SHIPYARD_MDNS` | `true` | Publish `.local` hostnames of running applications on the LAN with mDNS (see below) |
 | `SHIPYARD_MDNS_ADDRESS` | – | Address mDNS answers with (default: the server's address on the asking client's network) |
+| `SHIPYARD_SERVER_HOSTNAME` | OS hostname | Server hostname for `<host>.local` and `<host>.<domain>` (Settings → Networking overrides) |
+| `SHIPYARD_DNS_DOMAIN` | `home.arpa` | Local DNS domain for application hostnames |
+| `SHIPYARD_LAN_INTERFACE` / `SHIPYARD_LAN_ADDRESS` | detected | Preferred LAN interface, or a fixed LAN address for DNS records |
+| `SHIPYARD_DNS_PROVIDER` | `manual` | `manual`, `pihole` or `dnsmasq` |
+| `SHIPYARD_PIHOLE_URL` / `SHIPYARD_PIHOLE_PASSWORD` | – | Pi-hole address and password / app password (v6) or API token (v5) |
+| `SHIPYARD_DNSMASQ_HOSTS_FILE` | `<data>/dns/shipyard.hosts` | Hosts file managed for dnsmasq |
 | `SHIPYARD_HTTP_PORT` | detected | Host port Caddy's HTTP listener is published on. Local hostnames (`devstick.local`, `localhost`, `.lan`, IPs…) get it in their URLs when it isn't 80. Read from the Caddy container when unset |
 
 ### Backup

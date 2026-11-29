@@ -9,6 +9,7 @@ import { isFinishedDeployment } from '../services/types';
 import type { api as realApi, CreateApplicationRequest, ServiceSettings, UpdateApplicationRequest } from '../services/api';
 import type { EventTransport } from '../services/events';
 import { appUrl, isLocalHostname } from '../services/format';
+import { createDemoNetwork, type DemoAppInfo } from './demoNetwork';
 import type {
   ApplicationDetail, ApplicationStatus, ApplicationSummary, AuditEvent, DetectionPreview, DetectionResult, Deployment, DeploymentSource,
   DeploymentStatus, Domain, EnvVar, LogLine, MetricSample, PlatformEvent, ServiceConfig, WebhookEvent, WebhookView, CommitInfo, UpdateCheck, PlatformUpdateStatus, PlatformVersion,
@@ -101,6 +102,20 @@ interface AppState {
 }
 
 const apps: AppState[] = [];
+
+function appInfo(a: AppState): DemoAppInfo {
+  const cur = a.deployments.find((d) => d.id === a.currentId);
+  return { id: a.id, slug: a.slug, name: a.name, status: a.status, deployed: !!cur,
+    internal: !cur || a.profile.kind === 'STATIC' ? null : `${cur.containerName}:${a.service.internalPort ?? a.profile.port}` };
+}
+
+// Local DNS, mDNS and discovery, simulated (created lazily: emit and record are defined below).
+let network: ReturnType<typeof createDemoNetwork> | null = null;
+const demoNetwork = () => network ??= createDemoNetwork({
+  apps: () => apps.map(appInfo),
+  emit: (type, applicationId, data) => emit(type, applicationId, null, data ?? {}),
+  record: (action, resourceType, resourceId, metadata) => record(action, resourceType, resourceId, metadata ?? {}),
+});
 const bypassBuildCache = new WeakSet<Deployment>();
 const buildCache = new Set<string>();
 const buildCacheKey = (d: Deployment) => `${d.applicationId}:${d.commitSha}`;
@@ -396,6 +411,8 @@ function requestLogLine(a: AppState): string {
 function summary(a: AppState): ApplicationSummary {
   const current = a.deployments.find((d) => d.id === a.currentId) ?? null;
   const urls = a.domains.map((d) => appUrl(d.hostname, d.tlsEnabled, DEMO_HTTP_PORT));
+  const lan = demoNetwork().view(a.id)?.url;
+  if (lan) urls.push(lan);
   const primary = a.domains.find((d) => d.primary);
   return {
     id: a.id, slug: a.slug, name: a.name, description: a.description, status: a.status,
@@ -408,7 +425,8 @@ function summary(a: AppState): ApplicationSummary {
 }
 
 function detail(a: AppState): ApplicationDetail {
-  return { summary: summary(a), service: a.service, domains: a.domains, autoRollback: a.autoRollback, cancelStaleBuilds: a.cancelStaleBuilds, buildConcurrency: 1, createdAt: a.createdAt };
+  return { summary: summary(a), service: a.service, domains: a.domains, autoRollback: a.autoRollback, cancelStaleBuilds: a.cancelStaleBuilds, buildConcurrency: 1,
+    createdAt: a.createdAt, network: demoNetwork().view(a.id) };
 }
 
 function envView(a: AppState): EnvVar[] {
@@ -857,6 +875,7 @@ export function createDemoApi(): Api {
     }),
     remove: (id) => wrap(() => {
       const a = findApp(id);
+      demoNetwork().release(a.id);
       apps.splice(apps.indexOf(a), 1);
       record('APPLICATION_DELETED', 'APPLICATION', id, { name: a.name });
       emit('ApplicationUpdated', id, null, { deleted: true });
@@ -1109,6 +1128,9 @@ export function createDemoApi(): Api {
       return ['main', 'develop', 'feature/redesign'];
     }, 500),
     applications: appApi,
+    network: Object.fromEntries(Object.entries(demoNetwork().api).map(([k, fn]) =>
+      [k, (...args: unknown[]) => wrap(() => (fn as (...a: unknown[]) => unknown)(...args), k.startsWith('test') || k.startsWith('reconcile') ? 500 : undefined)],
+    )) as unknown as Api['network'],
   };
 }
 
