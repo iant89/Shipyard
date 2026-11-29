@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BusyIndicator, Checkbox, DescriptionList, FormGroup, Input, MessageStrip, NumberInput, Page, PasswordInput, Select, Switch, Text,
+  Checkbox, DescriptionList, FormGroup, Input, MessageStrip, NumberInput, Page, PasswordInput, Select, Switch, Text,
   TextArea, Wizard, useToast,
 } from '@enterprise-ui/react';
 import { api, errorMessage, type ServiceSettings } from '../services/api';
@@ -12,6 +12,7 @@ import { parseVolumes, volumeError } from '../services/volumes';
 import { appHref } from '../app/platformMode';
 import { subscribe } from '../services/events';
 import { DetectionLog } from '../components/DetectionLog';
+import { DetectionProgress, type DetectionPhase } from '../components/DetectionProgress';
 import { randomId } from '../services/ids';
 
 interface Draft {
@@ -69,6 +70,8 @@ export function AddApplicationPage() {
   const [detectError, setDetectError] = useState<string | null>(null);
   const [logLines, setLogLines] = useState<string[]>([]);
   const [logOpen, setLogOpen] = useState(false);
+  const [phase, setPhase] = useState<DetectionPhase>('clone');
+  const [clonePercent, setClonePercent] = useState<number | null>(null);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((cur) => ({ ...cur, [k]: v }));
   const platform = useResource(() => api.platform.info(), []).data;
   const host = d.domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -86,11 +89,17 @@ export function AddApplicationPage() {
     setDetecting(true);
     setDetectError(null);
     setLogLines([]);
+    setPhase('clone');
+    setClonePercent(null);
     // The server streams this detection's progress as DetectionLog events carrying our id.
     const logId = randomId();
     const unsubscribe = subscribe(null, (e) => {
-      if (e.type !== 'DetectionLog' || e.data.logId !== logId) return;
-      setLogLines((cur) => [...cur.slice(-499), String(e.data.line)]);
+      if (e.data.logId !== logId) return;
+      if (e.type === 'DetectionLog') setLogLines((cur) => [...cur.slice(-499), String(e.data.line)]);
+      if (e.type === 'DetectionProgress') {
+        setPhase(e.data.phase === 'inspect' ? 'inspect' : 'clone');
+        if (typeof e.data.percent === 'number') setClonePercent(e.data.percent);
+      }
     });
     api.detect(d.repository, d.branch, token, d.rootDirectory || undefined, logId)
       .then((p) => {
@@ -230,11 +239,11 @@ export function AddApplicationPage() {
           },
           {
             id: 'detection',
-            title: 'Framework',
+            title: 'Build',
             description: detecting ? 'Detecting application framework…' : 'Framework and build settings',
             content: detecting ? (
               <>
-                <BusyIndicator active text="Cloning and inspecting the repository…" />
+                <DetectionProgress phase={phase} percent={clonePercent} />
                 <DetectionLog lines={logLines} open={logOpen} onToggle={() => setLogOpen((o) => !o)} />
               </>
             ) : detectError ? (

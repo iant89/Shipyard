@@ -29,6 +29,12 @@ import org.springframework.stereotype.Service;
 public class DetectionService {
     public record Preview(String repository, String branch, String commitSha, List<String> branches, DetectionResult detection) {}
 
+    /** Where a detection is: {@code clone} (with an overall percentage once git reports one) or {@code inspect}. */
+    public interface ProgressListener {
+        /** @param percent 0–100, or null while unknown */
+        void progress(String phase, Integer percent);
+    }
+
     private final ProjectDetector detector;
     private final RepositoryManager repositories;
     private final StorageLayout layout;
@@ -57,27 +63,37 @@ public class DetectionService {
      *            wizard's live log; credentials never appear in it
      */
     public Preview preview(String repository, String branch, String accessToken, String rootDirectory, Consumer<String> log) {
+        return preview(repository, branch, accessToken, rootDirectory, log, null);
+    }
+
+    /** As above, also reporting the phase and the clone's percentage complete. */
+    public Preview preview(String repository, String branch, String accessToken, String rootDirectory, Consumer<String> log,
+                           ProgressListener progress) {
         ServiceConfig explicit = rootDirectory == null || rootDirectory.isBlank() ? null
                 : new ServiceConfig(null, null, "web", null, null, null, rootDirectory, null, null, null, null, null, null, null,
                 null, null, null, 60, 1, 512, null, 0, null, null, null);
-        return run(repository, branch, accessToken, explicit, log);
+        return run(repository, branch, accessToken, explicit, log, progress);
     }
 
     Preview preview(String repository, String branch, String accessToken, ServiceConfig explicit) {
-        return run(repository, branch, accessToken, explicit, null);
+        return run(repository, branch, accessToken, explicit, null, null);
     }
 
-    private Preview run(String repository, String branch, String accessToken, ServiceConfig explicit, Consumer<String> sink) {
+    private Preview run(String repository, String branch, String accessToken, ServiceConfig explicit, Consumer<String> sink,
+                        ProgressListener listener) {
         Consumer<String> log = sink == null ? s -> { } : s -> sink.accept(redact(s, accessToken));
+        ProgressListener progress = listener == null ? (phase, percent) -> { } : listener;
         try {
-            return clone(repository, branch, accessToken, explicit, log);
+            return clone(repository, branch, accessToken, explicit, log, progress);
         } catch (RuntimeException e) {
             log.accept("Failed: " + e.getMessage());
             throw e;
         }
     }
 
-    private Preview clone(String repository, String branch, String accessToken, ServiceConfig explicit, Consumer<String> log) {
+    private Preview clone(String repository, String branch, String accessToken, ServiceConfig explicit, Consumer<String> log,
+                          ProgressListener progress) {
+        progress.progress("clone", null);
         String url = RepositoryManager.normalizeUrl(repository);
         String enc = encrypt(accessToken);
         log.accept("Listing branches of " + redact(url, accessToken) + (enc == null ? "" : " (with access token)"));
@@ -91,13 +107,20 @@ public class DetectionService {
             List<String> cmd = new ArrayList<>(List.of(props.gitBinary(), "clone", "--progress", "--depth", "1", "--single-branch", "--branch", b, url,
                     dir.toString()));
             log.accept("$ git clone --depth 1 --single-branch --branch " + b + " " + redact(url, accessToken));
-            ProcessRunner.Result clone = ProcessRunner.run(cmd, null, authEnv(accessToken), Duration.ofMinutes(5), log, null);
+            GitCloneProgress cloneProgress = new GitCloneProgress();
+            ProcessRunner.Result clone = ProcessRunner.run(cmd, null, authEnv(accessToken), Duration.ofMinutes(5), line -> {
+                log.accept(line);
+                Integer p = cloneProgress.accept(line);
+                if (p != null) progress.progress("clone", p);
+            }, null);
             if (!clone.ok()) {
                 throw new ProcessRunner.CommandException("git clone failed (exit " + clone.exitCode() + "): " + redact(clone.output().strip(), accessToken),
                         clone.exitCode());
             }
             String sha = ProcessRunner.check(List.of(props.gitBinary(), "-C", dir.toString(), "rev-parse", "HEAD"), null, Map.of(), Duration.ofSeconds(30)).strip();
             log.accept("Checked out " + b + " at " + sha.substring(0, Math.min(12, sha.length())));
+            progress.progress("clone", 100);
+            progress.progress("inspect", null);
             log.accept("Inspecting files" + (explicit != null && explicit.rootDirectory() != null ? " in " + explicit.rootDirectory() : "")
                     + " (nothing is executed)…");
             DetectionResult result = detector.detect(dir, explicit);
