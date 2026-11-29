@@ -24,6 +24,7 @@ import org.springframework.stereotype.Component;
  *
  * <ol>
  *   <li>framework detection (package.json, pom.xml, go.mod, ...)</li>
+ *   <li>Procfile {@code web:} startup command</li>
  *   <li>platform.yml</li>
  *   <li>Dockerfile (switches the build to {@code docker build})</li>
  *   <li>explicit configuration stored on the service</li>
@@ -46,6 +47,7 @@ public class ProjectDetector {
         if (!root.startsWith(sourceRoot)) throw new IllegalArgumentException("Root directory escapes the repository");
         try {
             DetectionResult.Builder b = detectFramework(root);
+            applyProcfile(root, b);
             applyPlatformYml(root, b);
             applyDockerfile(root, b, explicit);
             if (explicit != null) applyExplicit(explicit, b);
@@ -315,7 +317,33 @@ public class ProjectDetector {
         b.note("Verify the Python start command; it was inferred from the project layout.");
     }
 
-    // ------------------------------------------------------------------ platform.yml / Dockerfile / explicit
+    // ------------------------------------------------------------------ Procfile / platform.yml / Dockerfile / explicit
+
+    /** A Procfile's web process is a convenient startup override for generated server images. */
+    private void applyProcfile(Path root, DetectionResult.Builder b) throws IOException {
+        Path procfile = root.resolve("Procfile");
+        // A Dockerfile's CMD/ENTRYPOINT owns startup for Dockerfile builds.
+        if (!Files.isRegularFile(procfile) || exists(root, "Dockerfile")) return;
+        for (String line : Files.readAllLines(procfile)) {
+            String entry = line.strip();
+            if (entry.isEmpty() || entry.startsWith("#")) continue;
+            int colon = entry.indexOf(':');
+            if (colon < 0 || !"web".equals(entry.substring(0, colon).strip())) continue;
+            String command = entry.substring(colon + 1).strip();
+            if (command.isEmpty()) continue;
+            b.startCommand(command).projectType(ProjectType.SERVER).source("PROCFILE")
+                    .note("Startup command loaded from Procfile (web process).");
+            if (b.buildStrategy == null || isStaticStrategy(b.buildStrategy)) {
+                if (b.packageManager != null && (b.packageManager.equals("npm") || b.packageManager.equals("pnpm")
+                        || b.packageManager.equals("yarn") || b.packageManager.equals("bun"))) {
+                    b.buildStrategy(nodeServer(b.packageManager)).runtime(b.packageManager.equals("bun") ? "oven/bun:1" : "node:lts-alpine");
+                } else {
+                    b.buildStrategy(null).note("Procfile found, but Shipyard could not infer a server build strategy; configure the build in Settings.");
+                }
+            }
+            return;
+        }
+    }
 
     private void applyPlatformYml(Path root, DetectionResult.Builder b) throws IOException {
         PlatformConfig c = PlatformConfig.load(root);

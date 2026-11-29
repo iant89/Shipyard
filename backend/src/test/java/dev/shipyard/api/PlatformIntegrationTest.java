@@ -17,6 +17,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.shipyard.deployments.DeploymentQueue;
 import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.deployments.QueueItem;
+import dev.shipyard.detection.ProjectDetector;
+import dev.shipyard.files.ApplicationFileService;
 import dev.shipyard.repositories.RepositoryManager;
 import dev.shipyard.runtime.ContainerRuntime;
 import dev.shipyard.webhooks.GitHubWebhookProvider;
@@ -64,6 +66,8 @@ class PlatformIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired DeploymentRepository deployments;
     @Autowired DeploymentQueue queue;
+    @Autowired ApplicationFileService fileEditor;
+    @Autowired ProjectDetector projectDetector;
     @MockitoBean ContainerRuntime runtime;
 
     static MockHttpSession session;
@@ -411,6 +415,39 @@ class PlatformIntegrationTest {
 
     @Test
     @Order(13)
+    void editsSupportedBuildFilesAsLocalOverrides() throws Exception {
+        String path = "/api/applications/" + appId + "/build-files";
+        mvc.perform(get(path).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.rootDirectory").value("."));
+
+        String config = "type: static\nbuild:\n  output: .\n";
+        String body = mapper.writeValueAsString(Map.of("path", "platform.yml", "content", config));
+        mvc.perform(put(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.path").value("platform.yml"));
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.files[0].overridden").value(true))
+                .andExpect(jsonPath("$.files[0].content").value(config));
+
+        mvc.perform(put(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("path", "../Dockerfile", "content", "FROM scratch"))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("path", "docker-compose.yml", "content", "services: {}"))))
+                .andExpect(status().isBadRequest());
+
+        Path source = Files.createTempDirectory(dataDir, "build-file-overlay-");
+        Files.writeString(source.resolve("index.html"), "<h1>test</h1>");
+        assertThat(fileEditor.applyOverrides(appId, source)).isEqualTo(1);
+        var detected = projectDetector.detect(source, null);
+        assertThat(detected.source()).isEqualTo("PLATFORM_YML");
+        assertThat(detected.outputDirectory()).isEqualTo(".");
+
+        mvc.perform(delete(path).session(session).with(csrf()).param("path", "platform.yml"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.files").isEmpty());
+    }
+
+    @Test
+    @Order(14)
     void removedEditorApiReturnsNotFound() throws Exception {
         mvc.perform(get("/api/applications/" + appId + "/workspace").session(session))
                 .andExpect(status().isNotFound());
@@ -419,7 +456,7 @@ class PlatformIntegrationTest {
     }
 
     @Test
-    @Order(14)
+    @Order(15)
     void publishesRunningApplicationsLocalNamesWithMdns() throws Exception {
         // Running (#5) with devstick.local from the previous test; site.example.com is not a .local name.
         awaitMdns("devstick.local\n");
@@ -439,7 +476,7 @@ class PlatformIntegrationTest {
     }
 
     @Test
-    @Order(15)
+    @Order(16)
     void persistsCacheBypassOnDeployAndRedeploy() throws Exception {
         JsonNode app = json(mvc.perform(post("/api/applications").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of("name", "Cache test", "repository", "file://" + repo, "branch", "main", "deployNow", false))))
@@ -463,7 +500,7 @@ class PlatformIntegrationTest {
     }
 
     @Test
-    @Order(16)
+    @Order(17)
     void clearsBuildCacheOnlyForAuthenticatedRequestsWithCsrf() throws Exception {
         String path = "/api/platform/build-cache/clear";
         mvc.perform(post(path).with(csrf())).andExpect(status().isUnauthorized());

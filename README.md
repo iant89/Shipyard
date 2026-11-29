@@ -88,12 +88,13 @@ certificates, no 443 listener) — for example behind another TLS proxy.
 Detection order (highest priority first):
 
 1. Settings stored on the application (the *Settings* tab)
-2. `Dockerfile` in the repository (or root directory) — built as-is
+2. `Dockerfile` in the repository (or root directory) — built as-is; its `CMD`/`ENTRYPOINT` controls startup
 3. [`platform.yml`](platform.example.yml) — commands, output directory, port, health check
-4. Framework detection from `package.json`, `pom.xml`, `build.gradle`, `go.mod`,
+4. A `Procfile` `web:` command, when there is no Dockerfile
+5. Framework detection from `package.json`, `pom.xml`, `build.gradle`, `go.mod`,
    `Cargo.toml`, `requirements.txt`/`pyproject.toml`, `*.csproj`, `composer.json`,
    `index.html`
-5. Otherwise the deployment fails asking for manual configuration
+6. Otherwise the deployment fails asking for manual configuration
 
 For npm workspaces, keep the repository root selected so installation and build
 can use the root lockfile and scripts. Shipyard recognizes a server framework in
@@ -114,10 +115,14 @@ Repository code never runs on the host. Shipyard exports the exact commit with
 
 The generated Dockerfile is saved next to each deployment's artifact.
 
-Shipyard no longer includes a browser code editor. Make changes in your Git
-repository and deploy the desired branch or commit. If you have unpushed commits
-or local edits from the old editor, they remain in `repositories/<application-id>/`
-under your Shipyard data directory.
+The application's **Build files** tab is a focused editor for Docker and boot
+configuration: `Dockerfile`, `.dockerignore`, `platform.yml`, `Procfile`,
+`package.json`, and `.sh` startup scripts. Shipyard saves these as local overrides
+and applies them to each pinned commit before detection and build. They are not
+committed or pushed to Git, and remain active until reset from the editor. Use
+Git for ordinary application source changes. Unpushed edits from the older
+browser editor remain in `repositories/<application-id>/` under the Shipyard data
+directory; they are not automatically deployed.
 
 ## Deployment pipeline
 
