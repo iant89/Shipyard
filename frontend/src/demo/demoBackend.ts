@@ -1151,11 +1151,17 @@ export function createDemoApi(): Api {
 
   return {
     auth: {
-      status: () => wrap(() => ({ setupRequired: false, authenticated: true, username: 'demo' })),
+      status: () => wrap(() => ({ setupRequired: false, authenticated: true, username: 'demo', passkeysEnabled: false })),
       login: () => wrap(() => ({ username: 'demo' })),
       setup: () => wrap(() => ({ username: 'demo' })),
       logout: () => wrap(() => undefined as void),
       changePassword: () => wrap(() => undefined as void, 400),
+      passkeys: () => wrap(() => []),
+      passkeyRegistrationOptions: () => wrap(() => { throw new DemoError(400, 'Passkeys are not available in the demo'); }),
+      finishPasskeyRegistration: () => wrap(() => { throw new DemoError(400, 'Passkeys are not available in the demo'); }),
+      deletePasskey: () => wrap(() => undefined as void),
+      passkeyAssertionOptions: () => wrap(() => { throw new DemoError(400, 'Passkeys are not available in the demo'); }),
+      finishPasskeyAssertion: () => wrap(() => { throw new DemoError(400, 'Passkeys are not available in the demo'); }),
     },
     dashboard: () => wrap(() => {
       const count = (...s: ApplicationStatus[]) => apps.filter((a) => s.includes(a.status)).length;

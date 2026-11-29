@@ -40,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -66,6 +67,7 @@ class PlatformIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired DeploymentRepository deployments;
     @Autowired DeploymentQueue queue;
+    @Autowired JdbcTemplate jdbc;
     @Autowired ApplicationFileService fileEditor;
     @Autowired ProjectDetector projectDetector;
     @MockitoBean ContainerRuntime runtime;
@@ -100,6 +102,8 @@ class PlatformIntegrationTest {
 
         r.add("shipyard.allow-local-repositories", () -> "true");
         r.add("shipyard.public-url", () -> "https://platform.example.com");
+        r.add("shipyard.passkeys.rp-id", () -> "platform.example.com");
+        r.add("shipyard.passkeys.origins", () -> "https://platform.example.com");
     }
 
     @BeforeAll
@@ -124,7 +128,9 @@ class PlatformIntegrationTest {
     @Test
     @Order(1)
     void requiresSetupAndAuthentication() throws Exception {
-        mvc.perform(get("/api/auth/status")).andExpect(status().isOk()).andExpect(jsonPath("$.setupRequired").value(true));
+        mvc.perform(get("/api/auth/status")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.setupRequired").value(true))
+                .andExpect(jsonPath("$.passkeysEnabled").value(true));
         mvc.perform(get("/api/applications")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/setup").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"short\"}")).andExpect(status().isBadRequest());
@@ -139,6 +145,42 @@ class PlatformIntegrationTest {
         // Wrong password
         mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"wrong-password-123\"}")).andExpect(status().isUnauthorized());
+
+        // The public assertion start endpoint is reachable without a session but does not reveal
+        // whether a username exists or has a registered passkey.
+        mvc.perform(post("/api/auth/passkeys/assertion/options").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"admin\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No passkeys are available for that account"));
+
+        MvcResult ceremonyResult = mvc.perform(post("/api/auth/passkeys/registration/options").session(session).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.options.publicKey.rp.id").value("platform.example.com"))
+                .andReturn();
+        String challengeId = mapper.readTree(ceremonyResult.getResponse().getContentAsString()).path("challengeId").asText();
+        Map<String, Object> invalidCredential = Map.of(
+                "id", "AA", "rawId", "AA", "type", "public-key", "clientExtensionResults", Map.of(),
+                "response", Map.of("clientDataJSON", "AA", "attestationObject", "AA"));
+        String invalidRegistration = mapper.writeValueAsString(Map.of(
+                "challengeId", challengeId, "credential", invalidCredential, "name", "Test passkey"));
+        mvc.perform(post("/api/auth/passkeys/registration/verify").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(invalidRegistration))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Passkey registration could not be verified"));
+        mvc.perform(post("/api/auth/passkeys/registration/verify").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(invalidRegistration))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Passkey challenge expired or already used"));
+
+        MvcResult expiringResult = mvc.perform(post("/api/auth/passkeys/registration/options").session(session).with(csrf()))
+                .andExpect(status().isOk()).andReturn();
+        String expiringId = mapper.readTree(expiringResult.getResponse().getContentAsString()).path("challengeId").asText();
+        jdbc.update("UPDATE passkey_challenges SET expires_at = ? WHERE id = ?", System.currentTimeMillis() - 1, expiringId);
+        String expiredRegistration = mapper.writeValueAsString(Map.of(
+                "challengeId", expiringId, "credential", invalidCredential, "name", "Expired"));
+        mvc.perform(post("/api/auth/passkeys/registration/verify").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(expiredRegistration))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Passkey challenge expired or already used"));
     }
 
     @Test

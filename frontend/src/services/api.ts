@@ -2,7 +2,7 @@ import type {
   ApplicationDetail, ApplicationMetrics, ApplicationSummary, AuditEvent, AuthStatus, BuildFileSaveResult, BuildFilesWorkspace, DashboardData, Deployment,
   DetectionPreview, DetectionResult, Domain, EnvVar, LogLine, MetricSample, PlatformInfo, PlatformUpdateStatus, PlatformVersion, UpdateCheck, WebhookEvent, WebhookTestResult, WebhookView,
   ApplicationNetwork, ComponentStatus, DiscoveredServer, DnsProviderName, DnsRecordView, InterfaceSnapshot, MdnsView, NetworkSettings,
-  NetworkSettingsPatch, NetworkStatus, ProxyRouteView, ProxyView, ServerIdentity,
+  NetworkSettingsPatch, NetworkStatus, PasskeyCeremonyOptions, PasskeySummary, ProxyRouteView, ProxyView, ServerIdentity,
 } from './types';
 
 /** Error raised for non-2xx API responses; `message` carries the server's problem detail. */
@@ -118,6 +118,15 @@ export const api = {
     setup: (username: string, password: string) => post<{ username: string }>('/api/auth/setup', { username, password }),
     logout: () => post<void>('/api/auth/logout'),
     changePassword: (currentPassword: string, newPassword: string) => post<void>('/api/auth/password', { currentPassword, newPassword }),
+    passkeys: () => get<PasskeySummary[]>('/api/auth/passkeys'),
+    passkeyRegistrationOptions: () => post<PasskeyCeremonyOptions>('/api/auth/passkeys/registration/options'),
+    finishPasskeyRegistration: (challengeId: string, credential: Record<string, unknown>, name: string) =>
+      post<PasskeySummary>('/api/auth/passkeys/registration/verify', { challengeId, credential, name }),
+    deletePasskey: (id: string) => del<void>(`/api/auth/passkeys/${encodeURIComponent(id)}`),
+    passkeyAssertionOptions: (username?: string) =>
+      post<PasskeyCeremonyOptions>('/api/auth/passkeys/assertion/options', username ? { username } : {}),
+    finishPasskeyAssertion: (challengeId: string, credential: Record<string, unknown>) =>
+      post<{ username: string }>('/api/auth/passkeys/assertion/verify', { challengeId, credential }),
   },
   dashboard: () => get<DashboardData>('/api/dashboard'),
   platform: {

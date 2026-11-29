@@ -235,6 +235,8 @@ All settings are environment variables (see [`config/shipyard.env.example`](conf
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SHIPYARD_PUBLIC_URL` | `http://localhost:8080` | Base URL used for webhook URLs |
+| `SHIPYARD_PASSKEY_RP_ID` | – | Enable passkeys for this stable site hostname (for example, `shipyard.example.com`) |
+| `SHIPYARD_PASSKEY_ORIGINS` | – | Exact browser origin(s), comma-separated; HTTPS required except on localhost |
 | `SHIPYARD_PLATFORM_DOMAIN` | – | Serve the UI through Caddy on this hostname |
 | `SHIPYARD_BASE_DOMAIN` | – | Also serve every app at `<slug>.<base domain>` |
 | `SHIPYARD_HTTPS` | `false` | Plain HTTP by default; `true` enables automatic TLS certificates on port 443 |
@@ -257,6 +259,8 @@ All settings are environment variables (see [`config/shipyard.env.example`](conf
 | `SHIPYARD_PIHOLE_URL` / `SHIPYARD_PIHOLE_PASSWORD` | – | Pi-hole address and password / app password (v6) or API token (v5) |
 | `SHIPYARD_DNSMASQ_HOSTS_FILE` | `<data>/dns/shipyard.hosts` | Hosts file managed for dnsmasq |
 | `SHIPYARD_HTTP_PORT` | detected | Host port Caddy's HTTP listener is published on. Local hostnames (`devstick.local`, `localhost`, `.lan`, IPs…) get it in their URLs when it isn't 80. Read from the Caddy container when unset |
+
+Passkey authentication is optional and stays disabled unless both passkey variables are set. Use the stable hostname that users open Shipyard at for the RP ID, and list every exact origin they use (scheme and non-default port included, no path), for example `SHIPYARD_PASSKEY_RP_ID=shipyard.example.com` and `SHIPYARD_PASSKEY_ORIGINS=https://shipyard.example.com`. Passkeys require HTTPS, except for localhost development. After restarting Shipyard, administrators can enroll and remove passkeys in **Settings**; password sign-in remains available as a fallback. See the [passkeys guide](docs/passkeys.md) for the complete setup and recovery steps.
 
 ### Backup
 
@@ -308,8 +312,9 @@ Installs from before self-update need one manual update to get it:
 - Webhooks require a valid `X-Hub-Signature-256` over the raw body (invalid → 401),
   endpoint IDs are random 160-bit tokens, and deliveries are de-duplicated by
   `X-GitHub-Delivery`.
-- Single administrator account, Argon2id password hashing, session cookies with
-  CSRF protection, audit log of every change.
+- Single administrator account, Argon2id password hashing, optional WebAuthn
+  passkeys with RP ID and exact-origin verification, session cookies with CSRF
+  protection, and an audit log of every change.
 
 ## Development
 
