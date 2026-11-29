@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import type { ApplicationDetail } from '../services/types';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertDialog, BusyIndicator, Button, DescriptionList, EmptyState, Icon, Link, MessageStrip, OverflowMenu, Page, Tab, TabList, TabPanel, Tabs,
+  AlertDialog, BusyIndicator, Button, EmptyState, Icon, Link, MessageStrip, OverflowMenu, Page, Tab, TabList, TabPanel, Tabs,
 } from '@enterprise-ui/react';
 import { useApplication } from '../hooks/useApplications';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { api } from '../services/api';
 import { ApplicationStatus } from '../components/ApplicationStatus';
-import { shortSha } from '../services/format';
 import { DeployDialog } from './application/DeployDialog';
 import { UpdateBanner } from './application/UpdateBanner';
 import { isActive } from '../components/DeploymentStatus';
@@ -21,13 +21,15 @@ import { DomainsTab } from './application/DomainsTab';
 import { WebhookPage } from './WebhookPage';
 import { SettingsTab } from './application/SettingsTab';
 import { appHref } from '../app/platformMode';
+import { VitalSigns } from './application/VitalSigns';
+import { LifecycleRail } from './application/LifecycleRail';
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'deployments', label: 'Deployments' },
   { id: 'logs', label: 'Logs' },
-  { id: 'console', label: 'Console' },
   { id: 'metrics', label: 'Metrics' },
+  { id: 'console', label: 'Console' },
   { id: 'environment', label: 'Environment' },
   { id: 'domains', label: 'Domains' },
   { id: 'webhook', label: 'Webhook' },
@@ -35,8 +37,10 @@ const TABS = [
 ] as const;
 
 /**
- * Application object page (spec section 14): header with status, key
- * attributes and actions, and one tab per area. Tabs map to routes
+ * Application control center (spec section 14). The header carries the
+ * application's live vital signs; below it the lifecycle rail shows its
+ * deployment history on every tab, because an application's lifecycle,
+ * not the application object, is what Shipyard manages. Tabs map to routes
  * (/applications/:id/deployments, …) so every view is linkable.
  */
 export function ApplicationPage() {
@@ -69,7 +73,7 @@ export function ApplicationPage() {
   return (
     <Page
       title={a.name}
-      subtitle={a.repository ? `${a.repository.fullName} · ${a.repository.branch}` : undefined}
+      subtitle={<ApplicationFacts detail={detail} />}
       titleAddon={<ApplicationStatus status={a.status} />}
       breadcrumbs={[{ label: 'Applications', href: appHref('/applications'), onClick: (e) => { e.preventDefault(); navigate('/applications'); } }, { label: a.name }]}
       actions={
@@ -101,19 +105,9 @@ export function ApplicationPage() {
           />
         </>
       }
-      headerContent={
-        <DescriptionList
-          layout="stacked"
-          columns={4}
-          items={[
-            { term: 'Current deployment', description: current ? `#${current.number} · ${shortSha(current.commitSha)}` : 'Not deployed' },
-            { term: 'Type', description: a.framework ?? (a.projectType ? a.projectType.toLowerCase() : '–') },
-            { term: 'Domain', description: a.primaryUrl ? <Link href={a.primaryUrl} target="_blank" rel="noreferrer">{a.primaryUrl.replace(/^https?:\/\//, '')}</Link> : 'None' },
-            { term: 'Automatic deployment', description: a.autoDeploy ? 'On' : 'Off' },
-          ]}
-        />
-      }
+      headerContent={<VitalSigns detail={detail} />}
     >
+      <LifecycleRail detail={detail} />
       {latest?.status === 'FAILED' && latest.id !== current?.id && (
         <MessageStrip tone="error" title={`Deployment #${latest.number} failed`}
           actions={<Button size="sm" onClick={() => navigate(`/applications/${id}/deployments/${latest.id}`)}>View logs</Button>}>
@@ -166,4 +160,16 @@ export function ApplicationPage() {
       </AlertDialog>
     </Page>
   );
+}
+
+/** One line of identity under the title: source, branch, type, domain, automation. */
+function ApplicationFacts({ detail }: { detail: ApplicationDetail }) {
+  const a = detail.summary;
+  const facts: ReactNode[] = [];
+  if (a.repository) facts.push(<span key="repo">{a.repository.fullName} · <code className="sy-mono">{a.repository.branch}</code></span>);
+  const type = a.framework ?? (a.projectType ? a.projectType.toLowerCase() : null);
+  if (type) facts.push(<span key="type">{type}</span>);
+  if (a.primaryUrl) facts.push(<Link key="url" href={a.primaryUrl} target="_blank" rel="noreferrer">{a.primaryUrl.replace(/^https?:\/\//, '')}</Link>);
+  facts.push(<span key="auto">{a.autoDeploy ? 'Deploys on push' : 'Manual deploys'}</span>);
+  return <span className="sy-facts">{facts}</span>;
 }

@@ -1,17 +1,18 @@
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, DescriptionList, Link, StatusIndicator, Timeline } from '@enterprise-ui/react';
+import { Badge, Button, Card, DescriptionList, Link, StatusIndicator, Text, Timeline } from '@enterprise-ui/react';
 import { api } from '../../services/api';
 import { useResource } from '../../hooks/useResource';
 import { useWebhook } from '../../hooks/useWebhook';
 import { useDeployments } from '../../hooks/useDeployments';
 import type { ApplicationDetail } from '../../services/types';
-import { formatBytes, formatDateTime, formatPercent, formatRate, humanize, relativeTime, shortSha } from '../../services/format';
+import { duration, formatBytes, formatDateTime, formatPercent, formatRate, humanize, relativeTime, shortSha } from '../../services/format';
 import { ApplicationStatus } from '../../components/ApplicationStatus';
-import { DeploymentStatus, deploymentTone } from '../../components/DeploymentStatus';
+import { DeploymentStatus, deploymentTone, isActive } from '../../components/DeploymentStatus';
+import { SourceBadge } from '../../components/SourceBadge';
 import { CommitRef } from '../../components/CommitRef';
 import { appHref } from '../../app/platformMode';
 
-/** Object page sections: Overview, Runtime, Deployment, Automation (spec section 14). */
+/** Overview: the deployment history first, then Overview, Runtime, Deployment and Automation facts (spec section 14). */
 export function OverviewTab({ detail }: { detail: ApplicationDetail }) {
   const navigate = useNavigate();
   const a = detail.summary;
@@ -19,12 +20,45 @@ export function OverviewTab({ detail }: { detail: ApplicationDetail }) {
   const latest = a.latestDeployment;
   const metrics = useResource(() => api.applications.metrics(a.id), [a.id], { stream: null, refreshOn: ['MetricsUpdated'] });
   const webhook = useWebhook(a.id);
-  const deployments = useDeployments(a.id, 6);
+  const deployments = useDeployments(a.id, 8);
   const m = metrics.data?.latest;
   const isStatic = (current ?? latest)?.projectType === 'STATIC';
 
   return (
     <div className="sy-stack">
+      <Card title="History" subtitle="What changed, when, and how each deployment ended"
+        headerActions={<Button size="sm" variant="tertiary" onClick={() => navigate(`/applications/${a.id}/deployments`)}>All deployments</Button>}>
+        {deployments.data?.length === 0 ? (
+          <Text tone="secondary">No deployments yet. Deploy to start this application’s history.</Text>
+        ) : (
+          <Timeline
+            items={(deployments.data ?? []).map((d) => ({
+              id: d.id,
+              title: (
+                <span className="sy-row">
+                  <Link href={appHref(`/applications/${a.id}/deployments/${d.id}`)} onClick={(e) => { e.preventDefault(); navigate(`/applications/${a.id}/deployments/${d.id}`); }}>
+                    <strong>#{d.number}</strong>
+                  </Link>
+                  {d.id === current?.id ? <Badge tone="success">Live</Badge> : <DeploymentStatus status={d.status} size="sm" />}
+                  <SourceBadge source={d.source} />
+                </span>
+              ),
+              timestamp: `${relativeTime(d.createdAt)} · ${formatDateTime(d.createdAt)}`,
+              description: (
+                <span className="sy-stack-tight">
+                  <span><code className="sy-mono">{shortSha(d.commitSha)}</code> {d.commitMessage ?? <em>No commit message</em>}{d.commitAuthor ? ` — ${d.commitAuthor}` : ''}</span>
+                  <Text tone="secondary" size="sm">
+                    {d.framework ?? humanize(d.projectType ?? 'unknown')} · {isActive(d.status) ? `running for ${duration(d.startedAt ?? d.createdAt, null)}` : `took ${duration(d.startedAt, d.finishedAt)}`}
+                  </Text>
+                  {d.error && <Text tone="error" size="sm">{d.error}</Text>}
+                </span>
+              ),
+              tone: d.id === current?.id ? 'success' : deploymentTone(d.status),
+            }))}
+          />
+        )}
+      </Card>
+
       <div className="sy-grid-2">
         <Card title="Overview">
           <DescriptionList
@@ -97,17 +131,6 @@ export function OverviewTab({ detail }: { detail: ApplicationDetail }) {
         </Card>
       </div>
 
-      <Card title="Recent deployments" headerActions={<Button size="sm" variant="tertiary" onClick={() => navigate(`/applications/${a.id}/deployments`)}>All deployments</Button>}>
-        <Timeline
-          items={(deployments.data ?? []).map((d) => ({
-            id: d.id,
-            title: `#${d.number} · ${humanize(d.status)}`,
-            timestamp: formatDateTime(d.createdAt),
-            description: `${shortSha(d.commitSha)} ${d.commitMessage ?? ''} · ${humanize(d.source)}${d.error ? ` · ${d.error}` : ''}`,
-            tone: deploymentTone(d.status),
-          }))}
-        />
-      </Card>
     </div>
   );
 }
