@@ -69,9 +69,17 @@ public class DetectionService {
     /** As above, also reporting the phase and the clone's percentage complete. */
     public Preview preview(String repository, String branch, String accessToken, String rootDirectory, Consumer<String> log,
                            ProgressListener progress) {
-        ServiceConfig explicit = rootDirectory == null || rootDirectory.isBlank() ? null
-                : new ServiceConfig(null, null, "web", null, null, null, rootDirectory, null, null, null, null, null, null, null,
-                null, null, null, 60, 1, 512, null, 0, null, null, null);
+        return preview(repository, branch, accessToken, rootDirectory, null, log, progress);
+    }
+
+    /** @param dockerfilePath a Dockerfile relative to the repository root, as the wizard's Dockerfile choice sets it */
+    public Preview preview(String repository, String branch, String accessToken, String rootDirectory, String dockerfilePath,
+                           Consumer<String> log, ProgressListener progress) {
+        boolean root = rootDirectory != null && !rootDirectory.isBlank();
+        boolean df = dockerfilePath != null && !dockerfilePath.isBlank();
+        ServiceConfig explicit = !root && !df ? null
+                : new ServiceConfig(null, null, "web", null, null, null, root ? rootDirectory : ".", null, null, null, null, null, null, null,
+                null, null, null, 60, 1, 512, null, 0, null, null, null, df ? dockerfilePath.strip() : null);
         return run(repository, branch, accessToken, explicit, log, progress);
     }
 

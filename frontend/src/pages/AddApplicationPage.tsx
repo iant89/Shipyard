@@ -23,6 +23,8 @@ interface Draft {
   privateRepo: boolean;
   token: string;
   rootDirectory: string;
+  /** Dockerfile relative to the repository root; empty = automatic. */
+  dockerfilePath: string;
   // overrides (empty = use detection)
   projectType: '' | 'STATIC' | 'SERVER';
   installCommand: string;
@@ -45,7 +47,7 @@ interface Draft {
 }
 
 const initial: Draft = {
-  name: '', description: '', repository: '', branch: 'main', privateRepo: false, token: '', rootDirectory: '',
+  name: '', description: '', repository: '', branch: 'main', privateRepo: false, token: '', rootDirectory: '', dockerfilePath: '',
   projectType: '', installCommand: '', buildCommand: '', testCommand: '', outputDirectory: '', startCommand: '', port: null,
   domain: '', autoDeploy: true, autoUpdate: false, healthCheckType: 'HTTP', healthCheckPath: '', cpuLimit: 1, memoryLimitMb: 512, env: '', envSecret: true, volumes: '',
 };
@@ -81,7 +83,7 @@ export function AddApplicationPage() {
 
   // Run detection whenever the user arrives at the detection step with a new repository/branch.
   const lastDetectKey = useRef('');
-  const detectKey = `${d.repository}|${d.branch}|${d.rootDirectory}|${token ?? ''}`;
+  const detectKey = `${d.repository}|${d.branch}|${d.rootDirectory}|${d.dockerfilePath}|${token ?? ''}`;
   useEffect(() => {
     if (step !== 2) return;
     if (detectKey === lastDetectKey.current) return;
@@ -101,7 +103,7 @@ export function AddApplicationPage() {
         if (typeof e.data.percent === 'number') setClonePercent(e.data.percent);
       }
     });
-    api.detect(d.repository, d.branch, token, d.rootDirectory || undefined, logId)
+    api.detect(d.repository, d.branch, token, d.rootDirectory || undefined, logId, d.dockerfilePath || undefined)
       .then((p) => {
         setPreview(p);
         // Suggest the Dockerfile's VOLUME paths so their data survives redeploys.
@@ -138,6 +140,7 @@ export function AddApplicationPage() {
     cpuLimit: d.cpuLimit,
     memoryLimitMb: d.memoryLimitMb,
     volumes: parseVolumes(d.volumes),
+    dockerfilePath: d.dockerfilePath || null,
   });
 
   const finish = async () => {
@@ -273,6 +276,15 @@ export function AddApplicationPage() {
                   ]}
                 />
                 <FormGroup title="Overrides" description="Leave empty to use what was detected." columns={2}>
+                  {(det.dockerfiles?.length ?? 0) > 0 && (
+                    <Select label="Dockerfile" value={d.dockerfilePath} placeholder="Automatic"
+                      options={[
+                        { value: '', label: 'Automatic (Dockerfile in the root directory, if any)' },
+                        ...det.dockerfiles!.map((f) => ({ value: f, label: f })),
+                      ]}
+                      onChange={(v) => set('dockerfilePath', v ?? '')}
+                      description={`Builds with the chosen Dockerfile, using ${d.rootDirectory.trim() && d.rootDirectory.trim() !== '.' ? d.rootDirectory.trim() : 'the repository root'} as the build context.`} />
+                  )}
                   <Select label="Application type" value={d.projectType || null} placeholder="Detected"
                     options={[{ value: 'STATIC', label: 'Static' }, { value: 'SERVER', label: 'Server' }]}
                     onChange={(v) => set('projectType', (v ?? '') as Draft['projectType'])} />
@@ -360,7 +372,9 @@ export function AddApplicationPage() {
                   items={[
                     { term: 'Application', description: d.name || preview?.repository.split('/').pop() || '–' },
                     { term: 'Repository', description: `${preview?.repository ?? d.repository} · ${d.branch}${d.privateRepo ? ' (private)' : ''}` },
-                    { term: 'Build', description: `${det?.framework ?? '–'} · ${value(d.buildCommand, det?.buildCommand)}` },
+                    { term: 'Build', description: det?.buildStrategy === 'DOCKERFILE'
+                      ? `Dockerfile ${d.dockerfilePath || det.dockerfile || 'Dockerfile'}`
+                      : `${det?.framework ?? '–'} · ${value(d.buildCommand, det?.buildCommand)}` },
                     { term: 'Runtime', description: effectiveType === 'STATIC' ? `Static files (${value(d.outputDirectory, det?.outputDirectory)}) served by Caddy`
                       : `${value(d.startCommand, det?.startCommand)} on port ${d.port ?? det?.port ?? 8080} · ${d.cpuLimit} CPU · ${d.memoryLimitMb} MB` },
                     { term: 'Domain', description: domainUrl ?? 'None yet' },

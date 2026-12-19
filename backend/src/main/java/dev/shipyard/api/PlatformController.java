@@ -39,7 +39,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequestMapping("/api")
 public class PlatformController {
     /** {@code logId} (optional, client-chosen): stream progress as DetectionLog events carrying it. */
-    public record DetectRequest(String repository, String branch, String accessToken, String rootDirectory, String logId) {}
+    public record DetectRequest(String repository, String branch, String accessToken, String rootDirectory, String logId,
+                                String dockerfilePath) {}
     public record BranchesRequest(String repository, String accessToken) {}
 
     private final ApplicationRepository applications;
@@ -177,7 +178,7 @@ public class PlatformController {
             data.put("percent", percent);
             events.publish(dev.shipyard.events.EventTypes.DETECTION_PROGRESS, null, null, data);
         };
-        return detection.preview(req.repository(), req.branch(), req.accessToken(), req.rootDirectory(), log, progress);
+        return detection.preview(req.repository(), req.branch(), req.accessToken(), req.rootDirectory(), req.dockerfilePath(), log, progress);
     }
 
     @PostMapping("/repositories/branches")

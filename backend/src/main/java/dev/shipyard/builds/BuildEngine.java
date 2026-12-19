@@ -91,8 +91,12 @@ public class BuildEngine {
     }
 
     private BuildArtifact buildDockerfile(BuildContext ctx, Consumer<String> log, CancellationToken cancel) {
-        Path dockerfile = ctx.sourceDir().resolve("Dockerfile");
-        if (!Files.isRegularFile(dockerfile)) throw new IllegalStateException("Dockerfile not found in " + ctx.sourceDir().getFileName());
+        // Relative to the build context (the root directory); may point elsewhere in the repository.
+        String relative = ctx.detection().dockerfile() == null ? "Dockerfile" : ctx.detection().dockerfile();
+        Path dockerfile = ctx.sourceDir().resolve(relative).normalize();
+        if (!dockerfile.startsWith(ctx.workDir())) throw new IllegalStateException("Dockerfile path escapes the repository: " + relative);
+        if (!Files.isRegularFile(dockerfile)) throw new IllegalStateException("Dockerfile not found: " + relative);
+        if (!relative.equals("Dockerfile")) log.accept("Using Dockerfile " + relative + " (relative to the build context)");
         String tag = imageTag(ctx.applicationSlug(), ctx.deploymentNumber());
         runtime.build(new BuildRequest(ctx.sourceDir(), dockerfile, tag, null, null, ctx.buildArgs(), ctx.labels(),
                 ctx.cpuLimit(), ctx.memoryLimitMb(), ctx.noCache()), log, cancel);
