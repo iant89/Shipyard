@@ -1,8 +1,8 @@
 import type {
-  ApplicationDetail, ApplicationMetrics, ApplicationSummary, AuditEvent, AuthStatus, DashboardData, Deployment,
+  ApplicationDetail, ApplicationMetrics, ApplicationSummary, AuditEvent, AuthStatus, BuildFileSaveResult, BuildFilesWorkspace, DashboardData, Deployment,
   DetectionPreview, DetectionResult, Domain, EnvVar, LogLine, MetricSample, PlatformInfo, PlatformUpdateStatus, PlatformVersion, UpdateCheck, WebhookEvent, WebhookTestResult, WebhookView,
   ApplicationNetwork, ComponentStatus, DiscoveredServer, DnsProviderName, DnsRecordView, InterfaceSnapshot, MdnsView, NetworkSettings,
-  NetworkSettingsPatch, NetworkStatus, ProxyView, ServerIdentity,
+  NetworkSettingsPatch, NetworkStatus, PasskeyCeremonyOptions, PasskeySummary, ProxyRouteView, ProxyView, ServerIdentity,
 } from './types';
 
 /** Error raised for non-2xx API responses; `message` carries the server's problem detail. */
@@ -120,6 +120,15 @@ export const api = {
     setup: (username: string, password: string) => post<{ username: string }>('/api/auth/setup', { username, password }),
     logout: () => post<void>('/api/auth/logout'),
     changePassword: (currentPassword: string, newPassword: string) => post<void>('/api/auth/password', { currentPassword, newPassword }),
+    passkeys: () => get<PasskeySummary[]>('/api/auth/passkeys'),
+    passkeyRegistrationOptions: () => post<PasskeyCeremonyOptions>('/api/auth/passkeys/registration/options'),
+    finishPasskeyRegistration: (challengeId: string, credential: Record<string, unknown>, name: string) =>
+      post<PasskeySummary>('/api/auth/passkeys/registration/verify', { challengeId, credential, name }),
+    deletePasskey: (id: string) => del<void>(`/api/auth/passkeys/${encodeURIComponent(id)}`),
+    passkeyAssertionOptions: (username?: string) =>
+      post<PasskeyCeremonyOptions>('/api/auth/passkeys/assertion/options', username ? { username } : {}),
+    finishPasskeyAssertion: (challengeId: string, credential: Record<string, unknown>) =>
+      post<{ username: string }>('/api/auth/passkeys/assertion/verify', { challengeId, credential }),
   },
   dashboard: () => get<DashboardData>('/api/dashboard'),
   platform: {
@@ -156,6 +165,8 @@ export const api = {
     refreshDiscovery: () => post<{ status: ComponentStatus; servers: DiscoveredServer[] }>('/api/network/discovery/refresh'),
     proxy: () => get<ProxyView>('/api/network/proxy'),
     reconcileProxy: () => post<ProxyView>('/api/network/proxy/reconcile'),
+    updateProxyRoutePort: (routeId: string, upstreamPort: number) =>
+      put<ProxyRouteView>(`/api/network/proxy/routes/${encodeURIComponent(routeId)}`, { upstreamPort }),
     reconcile: () => post<NetworkStatus>('/api/network/reconcile'),
     application: (id: string) => get<ApplicationNetwork>(`${app(id)}/network`),
     /** hostname: a custom name, '' for the generated one, undefined to keep; enabled toggles the hostname. */
@@ -175,6 +186,11 @@ export const api = {
     update: (id: string, body: UpdateApplicationRequest) => put<ApplicationDetail>(app(id), body),
     remove: (id: string) => del<void>(app(id)),
     deploy: (id: string, ref?: string, noCache = false) => post<Deployment>(`${app(id)}/deploy`, { ref, noCache }),
+    buildFiles: (id: string) => get<BuildFilesWorkspace>(`${app(id)}/build-files`),
+    saveBuildFile: (id: string, path: string, content: string) =>
+      put<BuildFileSaveResult>(`${app(id)}/build-files`, { path, content }),
+    resetBuildFile: (id: string, path: string) =>
+      del<void>(`${app(id)}/build-files?path=${encodeURIComponent(path)}`),
     restart: (id: string) => post<void>(`${app(id)}/restart`),
     /** Console: runs one shell command in the running container. */
     exec: (id: string, command: string, cwd: string | null) => post<ExecResult>(`${app(id)}/exec`, { command, cwd }),

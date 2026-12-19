@@ -2,6 +2,7 @@ package dev.shipyard.networking;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.shipyard.applications.ApplicationRepository;
+import dev.shipyard.applications.ServiceRepository;
 import dev.shipyard.audit.AuditService;
 import dev.shipyard.config.PlatformProperties;
 import dev.shipyard.deployments.DeploymentRepository;
@@ -66,8 +67,8 @@ final class NetworkingFixture {
         dns = new DnsRecordManager(new DnsRecordRepository(jdbc), providers, settings, events);
         routes = new ProxyRouteManager(new ProxyRouteRepository(jdbc), proxyProvider, events);
         hostnames = new ApplicationHostnameService(new ApplicationHostnameRepository(jdbc), identity, settings, new DomainRepository(jdbc), dns, routes);
-        networking = new ApplicationNetworkingService(new ApplicationRepository(jdbc), new DeploymentRepository(jdbc), hostnames, dns, routes,
-                interfaces, identity, settings, new PublicUrls(platform), events, audit);
+        networking = new ApplicationNetworkingService(new ApplicationRepository(jdbc), new ServiceRepository(jdbc), new DeploymentRepository(jdbc),
+                hostnames, dns, routes, interfaces, identity, settings, new PublicUrls(platform), events, audit);
         mdns = new MdnsService(mdnsProvider, identity, interfaces, settings, props, platform, events);
         discovery = new ServiceDiscoveryService(mdnsProvider, identity, settings, events);
         reconciler = new NetworkingReconciler(interfaces, identity, mdns, discovery, dns, routes, networking, settings, props, events, audit);

@@ -22,7 +22,8 @@ Docker daemon on a single server.
 | --- | --- |
 | `applications` | Application and service model (MVP: one `web` service per application) |
 | `repositories` | `RepositoryManager`: clone/fetch, resolve branch heads, export an exact commit with `git archive` |
-| `detection` | `ProjectDetector` (framework → platform.yml → Dockerfile → explicit settings), detection preview |
+| `files` | Supported application build/startup file overrides (stored locally, validated and overlaid onto each deployment's pinned source) |
+| `detection` | `ProjectDetector` (framework → Procfile → platform.yml → Dockerfile → explicit settings), detection preview |
 | `builds` | `BuildEngine` and `DockerfileGenerator`: static exports and images, always inside `docker build` |
 | `runtime` | `ContainerRuntime` abstraction and `DockerRuntime` (docker CLI). Nothing else touches Docker |
 | `deployments` | `DeploymentService` (single entry for every trigger), persistent `DeploymentQueue`, `DeploymentWorker`, `DeploymentPipeline`, `HealthChecker`, cleanup |
@@ -43,7 +44,7 @@ Docker daemon on a single server.
 SQLite with WAL, schema in `backend/src/main/resources/db/migration`. Tables
 follow the specification: `users`, `applications`, `application_services`,
 `repositories`, `deployments`, `deployment_queue`, `environment_variables`,
-`domains`, `webhooks`, `webhook_events`, `build_logs`, `deployment_logs`,
+`application_file_overrides`, `domains`, `webhooks`, `webhook_events`, `build_logs`, `deployment_logs`,
 `audit_events`, and for networking `server_identity`, `application_hostnames`,
 `dns_records` and `proxy_routes`.
 
@@ -66,9 +67,9 @@ database/shipyard.db, secret.key
    still-queued items for the same application when *cancel stale builds* is on.
 2. `DeploymentWorker` claims runnable items (at most one per application) and runs
    `DeploymentPipeline`.
-3. The pipeline fetches, resolves the exact commit, exports it, detects, builds
-   (tests run inside the build), starts a new container or prepares the static
-   artifact, and health-checks it.
+3. The pipeline fetches, resolves the exact commit, exports it, applies any saved
+   build-file overrides, detects, builds (tests run inside the build), starts a
+   new container or prepares the static artifact, and health-checks it.
 4. Only then is traffic switched: `current` symlink, application row, Caddy reload,
    and the previous container is stopped and removed (its image is kept).
 5. On any failure the new container is removed (or kept stopped when automatic

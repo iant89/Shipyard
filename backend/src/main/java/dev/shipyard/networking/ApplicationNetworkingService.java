@@ -3,8 +3,13 @@ package dev.shipyard.networking;
 import dev.shipyard.applications.Application;
 import dev.shipyard.applications.ApplicationRepository;
 import dev.shipyard.applications.ApplicationStatus;
+import dev.shipyard.applications.ServiceConfig;
+import dev.shipyard.applications.ServiceRepository;
 import dev.shipyard.audit.AuditActions;
 import dev.shipyard.audit.AuditService;
+import dev.shipyard.common.BadRequestException;
+import dev.shipyard.common.ConflictException;
+import dev.shipyard.common.NotFoundException;
 import dev.shipyard.deployments.Deployment;
 import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.dns.DnsRecord;
@@ -25,6 +30,7 @@ import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Exposes applications on the LAN: hostname → DNS record → reverse-proxy route → validation →
@@ -52,6 +58,7 @@ public class ApplicationNetworkingService {
                            String proxyDetail, String internalAddress, String url, boolean tlsEnabled) {}
 
     private final ApplicationRepository applications;
+    private final ServiceRepository services;
     private final DeploymentRepository deployments;
     private final ApplicationHostnameService hostnames;
     private final DnsRecordManager dns;
@@ -63,11 +70,12 @@ public class ApplicationNetworkingService {
     private final EventBus events;
     private final AuditService audit;
 
-    public ApplicationNetworkingService(ApplicationRepository applications, DeploymentRepository deployments, ApplicationHostnameService hostnames,
-                                        DnsRecordManager dns, ProxyRouteManager routes, NetworkInterfaceService interfaces,
-                                        ServerIdentityService identity, NetworkSettingsService settings, PublicUrls publicUrls,
-                                        EventBus events, AuditService audit) {
+    public ApplicationNetworkingService(ApplicationRepository applications, ServiceRepository services, DeploymentRepository deployments,
+                                        ApplicationHostnameService hostnames, DnsRecordManager dns, ProxyRouteManager routes,
+                                        NetworkInterfaceService interfaces, ServerIdentityService identity, NetworkSettingsService settings,
+                                        PublicUrls publicUrls, EventBus events, AuditService audit) {
         this.applications = applications;
+        this.services = services;
         this.deployments = deployments;
         this.hostnames = hostnames;
         this.dns = dns;
@@ -189,6 +197,68 @@ public class ApplicationNetworkingService {
     }
 
     // ------------------------------------------------------------------ user actions
+
+    /**
+     * Updates the upstream port for an application's active route and records the correction in the
+     * service configuration and current deployment so reconciliation and future deployments retain it.
+     * The provider is applied immediately; an already-running container is not restarted or changed.
+     */
+    @Transactional
+    public ProxyRoute updateUpstreamPort(String routeId, Integer port) {
+        if (port == null || port < 1 || port > 65535) throw new BadRequestException("Upstream port must be between 1 and 65535");
+        lock.lock();
+        try {
+            ProxyRoute current = routes.routeById(routeId).orElseThrow(() -> new NotFoundException("Proxy route not found"));
+            if (current.applicationId() == null || current.upstreamHost() == null || !"http".equals(current.protocol()) || !current.enabled()) {
+                throw new BadRequestException("Only enabled application HTTP routes have an editable upstream port");
+            }
+            Application application = applications.get(current.applicationId());
+            if (application.currentDeploymentId() == null) throw new ConflictException("Application has no active deployment");
+            Deployment deployment = deployments.findById(application.currentDeploymentId())
+                    .orElseThrow(() -> new ConflictException("Application has no active deployment"));
+            if (deployment.isStatic() || !current.upstreamHost().equals(deployment.containerName())) {
+                throw new ConflictException("Proxy route no longer matches the active deployment; refresh and try again");
+            }
+            ServiceConfig service = services.findByApplication(application.id()).stream().findFirst()
+                    .orElseThrow(() -> new ConflictException("Application service configuration was not found"));
+
+            ProxyRouteManager.Change change = routes.put(current.hostname(), current.upstreamHost(), port, current.protocol(),
+                    current.applicationId(), current.tlsEnabled());
+            try {
+                // Caddy renders routes from the current deployment, so update it before applying the provider.
+                // Service config is the explicit detector override used by future deployments.
+                services.setInternalPort(service.id(), port);
+                deployments.setInternalPort(deployment.id(), port);
+                ReverseProxyProvider.Result applied = routes.apply();
+                if (!applied.ok()) throw new IllegalStateException("Could not apply proxy route: " + applied.message());
+                routes.mark(change.current(), "ACTIVE", null);
+                if (application.status() == ApplicationStatus.RUNNING) test(application.id());
+                Map<String, Object> metadata = new LinkedHashMap<>();
+                metadata.put("hostname", current.hostname());
+                metadata.put("oldUpstreamPort", current.upstreamPort());
+                metadata.put("upstreamPort", port);
+                audit.record(AuditActions.APPLICATION_PROXY_ROUTE_CHANGED, "APPLICATION", application.id(), metadata);
+                return routes.route(current.hostname()).orElse(change.current());
+            } catch (RuntimeException failure) {
+                try { routes.restore(change); } catch (RuntimeException restoreFailure) { failure.addSuppressed(restoreFailure); }
+                try {
+                    services.setInternalPort(service.id(), service.internalPort());
+                    deployments.setInternalPort(deployment.id(), deployment.internalPort());
+                } catch (RuntimeException restoreFailure) {
+                    failure.addSuppressed(restoreFailure);
+                }
+                try {
+                    ReverseProxyProvider.Result restored = routes.apply();
+                    if (!restored.ok()) failure.addSuppressed(new IllegalStateException("Could not restore previous proxy route: " + restored.message()));
+                } catch (RuntimeException restoreFailure) {
+                    failure.addSuppressed(restoreFailure);
+                }
+                throw failure;
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
 
     /** Sets or resets the hostname, or turns it on/off; re-exposes the application. */
     public Exposure updateHostname(String applicationId, String hostname, Boolean enabled) {

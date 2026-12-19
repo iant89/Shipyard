@@ -19,6 +19,7 @@ import dev.shipyard.detection.ProjectType;
 import dev.shipyard.environment.EnvironmentService;
 import dev.shipyard.events.EventBus;
 import dev.shipyard.events.EventTypes;
+import dev.shipyard.files.ApplicationFileService;
 import dev.shipyard.logging.DeploymentLogger;
 import dev.shipyard.logging.LogService;
 import dev.shipyard.networking.ApplicationNetworkingService;
@@ -60,6 +61,7 @@ public class DeploymentPipeline {
     private final ServiceRepository services;
     private final GitRepositoryStore repositories;
     private final RepositoryManager repoManager;
+    private final ApplicationFileService files;
     private final ProjectDetector detector;
     private final BuildEngine builds;
     private final ContainerRuntime runtime;
@@ -75,8 +77,8 @@ public class DeploymentPipeline {
     private final ApplicationNetworkingService networking;
 
     public DeploymentPipeline(DeploymentRepository deployments, ApplicationRepository applications, ServiceRepository services,
-                              GitRepositoryStore repositories, RepositoryManager repoManager, ProjectDetector detector,
-                              BuildEngine builds, ContainerRuntime runtime, HealthChecker health, CaddyManager caddy,
+                              GitRepositoryStore repositories, RepositoryManager repoManager, ApplicationFileService files,
+                              ProjectDetector detector, BuildEngine builds, ContainerRuntime runtime, HealthChecker health, CaddyManager caddy,
                               EnvironmentService environment, LogService logs, EventBus events, AuditService audit,
                               StorageLayout layout, PlatformProperties props, WebhookEventStore webhookEvents,
                               ApplicationNetworkingService networking) {
@@ -86,6 +88,7 @@ public class DeploymentPipeline {
         this.services = services;
         this.repositories = repositories;
         this.repoManager = repoManager;
+        this.files = files;
         this.detector = detector;
         this.builds = builds;
         this.runtime = runtime;
@@ -137,6 +140,8 @@ public class DeploymentPipeline {
             Path source = workDir.resolve("src");
             repoManager.checkoutCommit(app.id(), sha, source, cancel);
             cancel.throwIfCancelled();
+            int localFiles = files.applyOverrides(app.id(), source);
+            if (localFiles > 0) out.info("Applied " + localFiles + " Shipyard-local build/startup file override(s)");
 
             // DETECTING
             transition(d, DeploymentStatus.DETECTING);

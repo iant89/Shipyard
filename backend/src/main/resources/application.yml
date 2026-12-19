@@ -40,6 +40,10 @@ management:
 shipyard:
   data-dir: ${SHIPYARD_DATA_DIR:/var/lib/shipyard}
   public-url: ${SHIPYARD_PUBLIC_URL:http://localhost:8080}
+  passkeys:
+    # Leave both empty to disable passkeys. Set the stable site hostname and exact browser origin(s).
+    rp-id: ${SHIPYARD_PASSKEY_RP_ID:}
+    origins: ${SHIPYARD_PASSKEY_ORIGINS:}
   platform-domain: ${SHIPYARD_PLATFORM_DOMAIN:}
   base-domain: ${SHIPYARD_BASE_DOMAIN:}
   docker-network: ${SHIPYARD_DOCKER_NETWORK:shipyard}

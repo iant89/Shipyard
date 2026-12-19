@@ -141,6 +141,10 @@ public class DeploymentRepository {
         jdbc.update("UPDATE deployments SET project_type = ?, framework = ?, internal_port = ? WHERE id = ?", projectType, framework, port, id);
     }
 
+    public void setInternalPort(String id, Integer port) {
+        jdbc.update("UPDATE deployments SET internal_port = ? WHERE id = ?", port, id);
+    }
+
     public void setArtifact(String id, String imageTag, String artifactPath) {
         jdbc.update("UPDATE deployments SET image_tag = ?, artifact_path = ? WHERE id = ?", imageTag, artifactPath, id);
     }

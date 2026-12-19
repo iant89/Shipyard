@@ -10,7 +10,7 @@ import { AppRoutes } from './routes';
 function Gate() {
   const { status } = useSession();
   if (!status) return <BusyIndicator active text="Loading Shipyard…" style={{ minHeight: '100vh' }} />;
-  if (!status.authenticated) return <LoginPage setup={status.setupRequired} />;
+  if (!status.authenticated) return <LoginPage setup={status.setupRequired} passkeysEnabled={status.passkeysEnabled} />;
   return (
     <PlatformShell>
       <AppRoutes />

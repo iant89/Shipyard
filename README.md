@@ -88,15 +88,17 @@ certificates, no 443 listener) — for example behind another TLS proxy.
 Detection order (highest priority first):
 
 1. Settings stored on the application (the *Settings* tab)
-2. A `Dockerfile` — built as-is. By default `<root directory>/Dockerfile`; choose another one
-   (e.g. `infrastructure/docker/Dockerfile.api`) in the wizard's *Build* step or under
-   *Settings → Repository → Dockerfile path*, or with `build.dockerfile` in `platform.yml`.
-   The root directory stays the build context, as with docker compose's `context` and `dockerfile`.
+2. A `Dockerfile` — built as-is; its `CMD`/`ENTRYPOINT` controls startup. By default
+   `<root directory>/Dockerfile`; choose another one (e.g. `infrastructure/docker/Dockerfile.api`)
+   in the wizard's *Build* step or under *Settings → Repository → Dockerfile path*, or with
+   `build.dockerfile` in `platform.yml`. The root directory stays the build context, as with
+   docker compose's `context` and `dockerfile`.
 3. [`platform.yml`](platform.example.yml) — commands, output directory, port, health check
-4. Framework detection from `package.json`, `pom.xml`, `build.gradle`, `go.mod`,
+4. A `Procfile` `web:` command, when there is no Dockerfile
+5. Framework detection from `package.json`, `pom.xml`, `build.gradle`, `go.mod`,
    `Cargo.toml`, `requirements.txt`/`pyproject.toml`, `*.csproj`, `composer.json`,
    `index.html`
-5. Otherwise the deployment fails asking for manual configuration
+6. Otherwise the deployment fails asking for manual configuration
 
 For npm workspaces, keep the repository root selected so installation and build
 can use the root lockfile and scripts. Shipyard recognizes a server framework in
@@ -117,10 +119,14 @@ Repository code never runs on the host. Shipyard exports the exact commit with
 
 The generated Dockerfile is saved next to each deployment's artifact.
 
-Shipyard no longer includes a browser code editor. Make changes in your Git
-repository and deploy the desired branch or commit. If you have unpushed commits
-or local edits from the old editor, they remain in `repositories/<application-id>/`
-under your Shipyard data directory.
+The application's **Build files** tab is a focused editor for Docker and boot
+configuration: `Dockerfile`, `.dockerignore`, `platform.yml`, `Procfile`,
+`package.json`, and `.sh` startup scripts. Shipyard saves these as local overrides
+and applies them to each pinned commit before detection and build. They are not
+committed or pushed to Git, and remain active until reset from the editor. Use
+Git for ordinary application source changes. Unpushed edits from the older
+browser editor remain in `repositories/<application-id>/` under the Shipyard data
+directory; they are not automatically deployed.
 
 ## Deployment pipeline
 
@@ -233,6 +239,8 @@ All settings are environment variables (see [`config/shipyard.env.example`](conf
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SHIPYARD_PUBLIC_URL` | `http://localhost:8080` | Base URL used for webhook URLs |
+| `SHIPYARD_PASSKEY_RP_ID` | – | Enable passkeys for this stable site hostname (for example, `shipyard.example.com`) |
+| `SHIPYARD_PASSKEY_ORIGINS` | – | Exact browser origin(s), comma-separated; HTTPS required except on localhost |
 | `SHIPYARD_PLATFORM_DOMAIN` | – | Serve the UI through Caddy on this hostname |
 | `SHIPYARD_BASE_DOMAIN` | – | Also serve every app at `<slug>.<base domain>` |
 | `SHIPYARD_HTTPS` | `false` | Plain HTTP by default; `true` enables automatic TLS certificates on port 443 |
@@ -255,6 +263,8 @@ All settings are environment variables (see [`config/shipyard.env.example`](conf
 | `SHIPYARD_PIHOLE_URL` / `SHIPYARD_PIHOLE_PASSWORD` | – | Pi-hole address and password / app password (v6) or API token (v5) |
 | `SHIPYARD_DNSMASQ_HOSTS_FILE` | `<data>/dns/shipyard.hosts` | Hosts file managed for dnsmasq |
 | `SHIPYARD_HTTP_PORT` | detected | Host port Caddy's HTTP listener is published on. Local hostnames (`devstick.local`, `localhost`, `.lan`, IPs…) get it in their URLs when it isn't 80. Read from the Caddy container when unset |
+
+Passkey authentication is optional and stays disabled unless both passkey variables are set. Use the stable hostname that users open Shipyard at for the RP ID, and list every exact origin they use (scheme and non-default port included, no path), for example `SHIPYARD_PASSKEY_RP_ID=shipyard.example.com` and `SHIPYARD_PASSKEY_ORIGINS=https://shipyard.example.com`. Passkeys require HTTPS, except for localhost development. After restarting Shipyard, administrators can enroll and remove passkeys in **Settings**; password sign-in remains available as a fallback. See the [passkeys guide](docs/passkeys.md) for the complete setup and recovery steps.
 
 ### Backup
 
@@ -306,8 +316,9 @@ Installs from before self-update need one manual update to get it:
 - Webhooks require a valid `X-Hub-Signature-256` over the raw body (invalid → 401),
   endpoint IDs are random 160-bit tokens, and deliveries are de-duplicated by
   `X-GitHub-Delivery`.
-- Single administrator account, Argon2id password hashing, session cookies with
-  CSRF protection, audit log of every change.
+- Single administrator account, Argon2id password hashing, optional WebAuthn
+  passkeys with RP ID and exact-origin verification, session cookies with CSRF
+  protection, and an audit log of every change.
 
 ## Development
 

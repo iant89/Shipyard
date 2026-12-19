@@ -20,6 +20,10 @@ public class UserRepository {
         return jdbc.query("SELECT * FROM users WHERE username = ?", MAPPER, username).stream().findFirst();
     }
 
+    public Optional<User> findById(String id) {
+        return jdbc.query("SELECT * FROM users WHERE id = ?", MAPPER, id).stream().findFirst();
+    }
+
     public long count() {
         Long n = jdbc.queryForObject("SELECT COUNT(*) FROM users", Long.class);
         return n == null ? 0 : n;

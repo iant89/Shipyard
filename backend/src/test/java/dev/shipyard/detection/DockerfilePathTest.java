@@ -70,6 +70,15 @@ class DockerfilePathTest {
     }
 
     @Test
+    void aChosenDockerfileOwnsStartupOverAProcfile() throws Exception {
+        Files.writeString(repo.resolve("worker/browser/Procfile"), "web: node src/index.js\n");
+        assertThat(detector.detect(repo, service("worker/browser", null)).source()).isEqualTo("PROCFILE");
+        DetectionResult r = detector.detect(repo, service("worker/browser", "infrastructure/docker/Dockerfile.browser"));
+        assertThat(r.source()).isEqualTo("DOCKERFILE");
+        assertThat(r.startCommand()).isNotEqualTo("node src/index.js"); // not the Procfile's command
+    }
+
+    @Test
     void refusesMissingFilesAndPathsOutsideTheRepository() {
         assertThatThrownBy(() -> detector.detect(repo, service(".", "infrastructure/docker/Nope"))).hasMessageContaining("Dockerfile not found");
         assertThatThrownBy(() -> detector.detect(repo, service(".", "../outside/Dockerfile"))).hasMessageContaining("escapes the repository");

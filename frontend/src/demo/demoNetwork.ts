@@ -12,10 +12,12 @@ export interface DemoAppInfo {
   deployed: boolean;
   /** container:port, or null for a static site */
   internal: string | null;
+  internalPort: number | null;
 }
 
 export interface DemoNetworkContext {
   apps: () => DemoAppInfo[];
+  updateInternalPort: (applicationId: string, port: number) => void;
   emit: (type: string, applicationId: string | null, data?: Record<string, unknown>) => void;
   record: (action: string, resourceType: string, resourceId: string | null, metadata?: Record<string, unknown>) => void;
 }
@@ -98,7 +100,8 @@ export function createDemoNetwork(ctx: DemoNetworkContext) {
   };
 
   const routes = (): ProxyRouteView[] => ctx.apps().filter(exposed).map((a) => ({
-    id: `route-${a.id}`, hostname: hostnameOf(a).hostname, upstream: a.internal, protocol: a.internal ? 'http' : 'static', applicationId: a.id,
+    id: `route-${a.id}`, hostname: hostnameOf(a).hostname, upstream: a.internal, upstreamPort: a.internalPort,
+    protocol: a.internal ? 'http' : 'static', applicationId: a.id,
     application: a.name, enabled: true, tlsEnabled: false, status: 'ACTIVE', detail: null, updatedAt: at(),
   }));
 
@@ -216,6 +219,18 @@ export function createDemoNetwork(ctx: DemoNetworkContext) {
       },
       proxy: () => proxyView(),
       reconcileProxy: () => proxyView(),
+      updateProxyRoutePort: (routeId: string, upstreamPort: number) => {
+        if (!Number.isInteger(upstreamPort) || upstreamPort < 1 || upstreamPort > 65535) {
+          throw new DemoError(400, 'Upstream port must be between 1 and 65535');
+        }
+        const route = routes().find((r) => r.id === routeId);
+        if (!route || route.protocol !== 'http' || route.upstream == null) throw new DemoError(404, 'Editable application route not found');
+        ctx.updateInternalPort(route.applicationId, upstreamPort);
+        ctx.record('APPLICATION_PROXY_ROUTE_CHANGED', 'APPLICATION', route.applicationId,
+          { hostname: route.hostname, oldUpstreamPort: route.upstreamPort, upstreamPort });
+        ctx.emit('network.proxy.route.updated', route.applicationId, { routeId, upstreamPort });
+        return routes().find((r) => r.id === routeId)!;
+      },
       reconcile: () => { lastReconciledAt = at(); ctx.emit('network.status.changed', null, { reason: 'reconcile' }); return networkStatus(); },
       application: (id: string) => view(findApp(id)),
       updateApplication: (id: string, body: { hostname?: string; enabled?: boolean }) => {

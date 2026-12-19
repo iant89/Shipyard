@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
+import dev.shipyard.applications.ServiceRepository;
 import dev.shipyard.common.BadRequestException;
 import dev.shipyard.common.ConflictException;
+import dev.shipyard.detection.ProjectDetector;
 import dev.shipyard.dns.DnsProvider;
 import dev.shipyard.dns.DnsRecord;
 import dev.shipyard.events.EventTypes;
+import dev.shipyard.proxy.ProxyRoute;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,6 +76,52 @@ class ApplicationNetworkingFlowTest {
         assertThat(log).anyMatch(l -> l.contains("READY"));
         assertThat(f.events(EventTypes.DNS_RECORD_CREATED)).isEqualTo(1);
         assertThat(f.events(EventTypes.PROXY_ROUTE_CREATED)).isEqualTo(1);
+    }
+
+    @Test
+    void updatingAnUpstreamPortAppliesImmediatelyAndPersistsAcrossReconciliation() throws Exception {
+        NetworkingFixture f = new NetworkingFixture(dir);
+        String app = f.deployedApp("grafana", "shipyard-grafana-web-1", 3000);
+        f.networking.expose(app, null);
+        ProxyRoute route = f.routes.route(HOST).orElseThrow();
+
+        ProxyRoute updated = f.networking.updateUpstreamPort(route.id(), 8088);
+
+        assertThat(updated.upstreamPort()).isEqualTo(8088);
+        assertThat(f.proxyProvider.live.get(HOST).upstream()).isEqualTo("shipyard-grafana-web-1:8088");
+        assertThat(f.jdbc.queryForObject("SELECT internal_port FROM application_services WHERE application_id = ?", Integer.class, app)).isEqualTo(8088);
+        assertThat(f.jdbc.queryForObject("SELECT internal_port FROM deployments WHERE id = ?", Integer.class, "dep-grafana")).isEqualTo(8088);
+        assertThat(f.networking.view(app).internalAddress()).isEqualTo("shipyard-grafana-web-1:8088");
+
+        Path source = dir.resolve("future-deployment-source");
+        Files.createDirectories(source);
+        Files.writeString(source.resolve("package.json"), "{\"scripts\":{\"start\":\"node server.js\"},\"dependencies\":{\"express\":\"4\"}}");
+        assertThat(new ProjectDetector().detect(source, new ServiceRepository(f.jdbc).primary(app)).port()).isEqualTo(8088);
+
+        f.networking.reconcileApplications();
+        f.networking.reconcileProxy();
+        assertThat(f.routes.route(HOST).orElseThrow().upstreamPort()).isEqualTo(8088);
+        assertThat(f.proxyProvider.live.get(HOST).upstream()).isEqualTo("shipyard-grafana-web-1:8088");
+        assertThat(f.audit.recent(10, null)).anyMatch(a -> a.action().equals("APPLICATION_PROXY_ROUTE_CHANGED") && a.metadata().contains("8088"));
+    }
+
+    @Test
+    void invalidOrUnappliedUpstreamPortChangesLeaveTheExistingRouteAndRuntimeSettingsAlone() {
+        NetworkingFixture f = new NetworkingFixture(dir);
+        String app = f.deployedApp("grafana", "shipyard-grafana-web-1", 3000);
+        f.networking.expose(app, null);
+        ProxyRoute route = f.routes.route(HOST).orElseThrow();
+
+        assertThatThrownBy(() -> f.networking.updateUpstreamPort(route.id(), 0)).isInstanceOf(BadRequestException.class);
+        assertThat(f.proxyProvider.live.get(HOST).upstream()).isEqualTo("shipyard-grafana-web-1:3000");
+
+        f.proxyProvider.failValidation = true;
+        assertThatThrownBy(() -> f.networking.updateUpstreamPort(route.id(), 8088)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Could not apply proxy route");
+        assertThat(f.routes.route(HOST).orElseThrow().upstreamPort()).isEqualTo(3000);
+        assertThat(f.proxyProvider.live.get(HOST).upstream()).isEqualTo("shipyard-grafana-web-1:3000");
+        assertThat(f.jdbc.queryForObject("SELECT internal_port FROM application_services WHERE application_id = ?", Integer.class, app)).isNull();
+        assertThat(f.jdbc.queryForObject("SELECT internal_port FROM deployments WHERE id = ?", Integer.class, "dep-grafana")).isEqualTo(3000);
     }
 
     @Test

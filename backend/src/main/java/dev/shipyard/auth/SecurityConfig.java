@@ -46,7 +46,8 @@ public class SecurityConfig {
         http
             .securityContext(sc -> sc.securityContextRepository(contexts))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/status", "/api/auth/login", "/api/auth/setup").permitAll()
+                .requestMatchers("/api/auth/status", "/api/auth/login", "/api/auth/setup",
+                        "/api/auth/passkeys/assertion/options", "/api/auth/passkeys/assertion/verify").permitAll()
                 // Webhooks authenticate with HMAC signatures, not sessions.
                 .requestMatchers("/api/webhooks/**").permitAll()
                 .requestMatchers("/actuator/health").permitAll()

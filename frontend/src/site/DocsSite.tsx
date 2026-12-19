@@ -11,6 +11,8 @@ interface EnvRow { name: string; def: string; purpose: string }
 
 const ENV: EnvRow[] = [
   { name: 'SHIPYARD_PUBLIC_URL', def: 'http://localhost:8080', purpose: 'Base URL used for webhook URLs' },
+  { name: 'SHIPYARD_PASSKEY_RP_ID', def: '–', purpose: 'Enable passkeys for this stable site hostname' },
+  { name: 'SHIPYARD_PASSKEY_ORIGINS', def: '–', purpose: 'Exact comma-separated WebAuthn browser origins' },
   { name: 'SHIPYARD_PLATFORM_DOMAIN', def: '–', purpose: 'Serve the UI through Caddy on this hostname' },
   { name: 'SHIPYARD_BASE_DOMAIN', def: '–', purpose: 'Also serve every app at <slug>.<base domain>' },
   { name: 'SHIPYARD_HTTPS', def: 'false', purpose: 'Plain HTTP by default; true enables automatic TLS on 443' },
@@ -196,6 +198,36 @@ healthcheck:
             ),
           },
           {
+            id: 'passkeys',
+            title: 'Passkeys',
+            content: (
+              <div className="sy-stack">
+                <MessageStrip tone="information" title="Optional sign-in method">
+                  Passkeys are disabled by default. Password sign-in stays available, and passkey setup is managed by the administrator in Settings.
+                </MessageStrip>
+                <DescriptionList
+                  columns={1}
+                  bordered
+                  items={[
+                    { term: 'How they work', description: 'A device or credential provider keeps the private key. Shipyard stores the public credential in SQLite and verifies each signed, one-time challenge, including its signature counter, RP ID and exact browser origin.' },
+                    { term: 'Choose a stable RP ID', description: 'The RP ID is a hostname without scheme, port or path. Passkeys are scoped to it; changing it makes existing credentials unusable. Every origin host must be that hostname or one of its subdomains.' },
+                    { term: 'Secure origins', description: 'Set exact comma-separated browser origins, including https:// and any non-default port. No wildcards or paths. HTTPS is required except for localhost development.' },
+                    { term: 'Enroll and recover', description: 'Set both variables, restart Shipyard, sign in with the password and open Settings → Passkeys. Add more than one passkey if useful. Keep the password as a fallback; lost passkeys can be removed after password sign-in.' },
+                  ]}
+                />
+                <Title level={3} size="sm">Example configuration</Title>
+                {code(`SHIPYARD_HTTPS=true
+SHIPYARD_PLATFORM_DOMAIN=shipyard.example.com
+SHIPYARD_PASSKEY_RP_ID=shipyard.example.com
+SHIPYARD_PASSKEY_ORIGINS=https://shipyard.example.com`)}
+                <Text as="p" style={{ margin: 0 }}>
+                  Configure both passkey variables together, then apply the new Compose environment with <code className="sy-mono">docker compose up -d shipyard</code>.
+                  See the <Link href={`${REPO}/blob/main/docs/passkeys.md`} target="_blank" rel="noreferrer">full passkeys setup guide</Link> for localhost, multiple origins, enrollment, troubleshooting and recovery.
+                </Text>
+              </div>
+            ),
+          },
+          {
             id: 'configuration',
             title: 'Configuration',
             content: (
@@ -220,7 +252,7 @@ healthcheck:
                   { term: 'Secrets', description: 'Environment variables, webhook secrets and tokens are encrypted with AES-256-GCM, masked in every log and never returned by the API.' },
                   { term: 'Webhooks', description: 'X-Hub-Signature-256 is verified over the raw body; invalid signatures get 401. Endpoint IDs are random and deliveries are de-duplicated.' },
                   { term: 'Proxy', description: "Caddy's admin API listens on a Unix socket shared only with Shipyard, and Caddy only sees the deployments directory." },
-                  { term: 'Access', description: 'Single administrator, Argon2id password hashing, session cookies with CSRF protection, and an audit log of every change.' },
+                  { term: 'Access', description: 'Single administrator, Argon2id passwords and optional WebAuthn passkeys with RP ID and exact-origin verification, session cookies with CSRF protection, and an audit log.' },
                   { term: 'Scope', description: 'Built for one trusted operator on a single server. Kubernetes, multi-node orchestration and multi-tenancy are deliberately out of scope.' },
                 ]}
               />

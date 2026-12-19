@@ -20,6 +20,7 @@ import { EnvironmentTab } from './application/EnvironmentTab';
 import { DomainsTab } from './application/DomainsTab';
 import { WebhookPage } from './WebhookPage';
 import { SettingsTab } from './application/SettingsTab';
+import { BuildFilesTab } from './application/BuildFilesTab';
 import { appHref } from '../app/platformMode';
 import { VitalSigns, isStaticApp } from './application/VitalSigns';
 import { LifecycleRail } from './application/LifecycleRail';
@@ -33,6 +34,7 @@ const TABS = [
   { id: 'environment', label: 'Environment' },
   { id: 'domains', label: 'Domains' },
   { id: 'webhook', label: 'Webhook' },
+  { id: 'build-files', label: 'Build files' },
   { id: 'settings', label: 'Settings' },
 ] as const;
 
@@ -139,6 +141,7 @@ export function ApplicationPage() {
         <TabPanel value="environment">{activeTab === 'environment' && <EnvironmentTab applicationId={id} />}</TabPanel>
         <TabPanel value="domains">{activeTab === 'domains' && <DomainsTab detail={detail} onChange={app.reload} />}</TabPanel>
         <TabPanel value="webhook">{activeTab === 'webhook' && <WebhookPage applicationId={id} />}</TabPanel>
+        <TabPanel value="build-files">{activeTab === 'build-files' && <BuildFilesTab applicationId={id} />}</TabPanel>
         <TabPanel value="settings">{activeTab === 'settings' && <SettingsTab detail={detail} onSaved={app.setData} />}</TabPanel>
       </Tabs>
 

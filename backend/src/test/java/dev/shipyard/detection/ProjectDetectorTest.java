@@ -218,6 +218,26 @@ class ProjectDetectorTest {
     }
 
     @Test
+    void procfileWebCommandControlsGeneratedServerStartup() throws IOException {
+        write("package.json", """
+                {"scripts":{"build":"vite build"},"devDependencies":{"vite":"^5"}}""");
+        write("Procfile", "# the web process\nweb: npm run serve -- --host 0.0.0.0\nworker: npm run jobs\n");
+
+        DetectionResult procfile = detector.detect(dir, null);
+        assertThat(procfile.projectType()).isEqualTo(ProjectType.SERVER);
+        assertThat(procfile.buildStrategy()).isEqualTo(BuildStrategy.NODE_SERVER);
+        assertThat(procfile.startCommand()).isEqualTo("npm run serve -- --host 0.0.0.0");
+        assertThat(procfile.source()).isEqualTo("PROCFILE");
+
+        write("platform.yml", "runtime:\n  command: npm run production\n");
+        assertThat(detector.detect(dir, null).startCommand()).isEqualTo("npm run production");
+
+        write("Dockerfile", "FROM node:22-alpine\nCMD [\"npm\", \"start\"]\n");
+        assertThat(detector.detect(dir, null).buildStrategy()).isEqualTo(BuildStrategy.DOCKERFILE);
+        assertThat(detector.detect(dir, null).source()).isEqualTo("DOCKERFILE");
+    }
+
+    @Test
     void nothingDetectedNeedsManualConfiguration() {
         DetectionResult r = detector.detect(dir, null);
         assertThat(r.buildStrategy()).isNull();

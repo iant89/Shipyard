@@ -17,6 +17,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.shipyard.deployments.DeploymentQueue;
 import dev.shipyard.deployments.DeploymentRepository;
 import dev.shipyard.deployments.QueueItem;
+import dev.shipyard.detection.ProjectDetector;
+import dev.shipyard.files.ApplicationFileService;
 import dev.shipyard.repositories.RepositoryManager;
 import dev.shipyard.runtime.ContainerRuntime;
 import dev.shipyard.webhooks.GitHubWebhookProvider;
@@ -38,6 +40,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -64,6 +67,9 @@ class PlatformIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired DeploymentRepository deployments;
     @Autowired DeploymentQueue queue;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired ApplicationFileService fileEditor;
+    @Autowired ProjectDetector projectDetector;
     @MockitoBean ContainerRuntime runtime;
 
     static MockHttpSession session;
@@ -96,6 +102,8 @@ class PlatformIntegrationTest {
 
         r.add("shipyard.allow-local-repositories", () -> "true");
         r.add("shipyard.public-url", () -> "https://platform.example.com");
+        r.add("shipyard.passkeys.rp-id", () -> "platform.example.com");
+        r.add("shipyard.passkeys.origins", () -> "https://platform.example.com");
     }
 
     @BeforeAll
@@ -120,7 +128,9 @@ class PlatformIntegrationTest {
     @Test
     @Order(1)
     void requiresSetupAndAuthentication() throws Exception {
-        mvc.perform(get("/api/auth/status")).andExpect(status().isOk()).andExpect(jsonPath("$.setupRequired").value(true));
+        mvc.perform(get("/api/auth/status")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.setupRequired").value(true))
+                .andExpect(jsonPath("$.passkeysEnabled").value(true));
         mvc.perform(get("/api/applications")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/auth/setup").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"short\"}")).andExpect(status().isBadRequest());
@@ -135,6 +145,42 @@ class PlatformIntegrationTest {
         // Wrong password
         mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"wrong-password-123\"}")).andExpect(status().isUnauthorized());
+
+        // The public assertion start endpoint is reachable without a session but does not reveal
+        // whether a username exists or has a registered passkey.
+        mvc.perform(post("/api/auth/passkeys/assertion/options").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"admin\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("No passkeys are available for that account"));
+
+        MvcResult ceremonyResult = mvc.perform(post("/api/auth/passkeys/registration/options").session(session).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.options.publicKey.rp.id").value("platform.example.com"))
+                .andReturn();
+        String challengeId = mapper.readTree(ceremonyResult.getResponse().getContentAsString()).path("challengeId").asText();
+        Map<String, Object> invalidCredential = Map.of(
+                "id", "AA", "rawId", "AA", "type", "public-key", "clientExtensionResults", Map.of(),
+                "response", Map.of("clientDataJSON", "AA", "attestationObject", "AA"));
+        String invalidRegistration = mapper.writeValueAsString(Map.of(
+                "challengeId", challengeId, "credential", invalidCredential, "name", "Test passkey"));
+        mvc.perform(post("/api/auth/passkeys/registration/verify").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(invalidRegistration))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Passkey registration could not be verified"));
+        mvc.perform(post("/api/auth/passkeys/registration/verify").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(invalidRegistration))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Passkey challenge expired or already used"));
+
+        MvcResult expiringResult = mvc.perform(post("/api/auth/passkeys/registration/options").session(session).with(csrf()))
+                .andExpect(status().isOk()).andReturn();
+        String expiringId = mapper.readTree(expiringResult.getResponse().getContentAsString()).path("challengeId").asText();
+        jdbc.update("UPDATE passkey_challenges SET expires_at = ? WHERE id = ?", System.currentTimeMillis() - 1, expiringId);
+        String expiredRegistration = mapper.writeValueAsString(Map.of(
+                "challengeId", expiringId, "credential", invalidCredential, "name", "Expired"));
+        mvc.perform(post("/api/auth/passkeys/registration/verify").session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(expiredRegistration))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Passkey challenge expired or already used"));
     }
 
     @Test
@@ -411,6 +457,39 @@ class PlatformIntegrationTest {
 
     @Test
     @Order(13)
+    void editsSupportedBuildFilesAsLocalOverrides() throws Exception {
+        String path = "/api/applications/" + appId + "/build-files";
+        mvc.perform(get(path).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.rootDirectory").value("."));
+
+        String config = "type: static\nbuild:\n  output: .\n";
+        String body = mapper.writeValueAsString(Map.of("path", "platform.yml", "content", config));
+        mvc.perform(put(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.path").value("platform.yml"));
+        mvc.perform(get(path).session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.files[0].overridden").value(true))
+                .andExpect(jsonPath("$.files[0].content").value(config));
+
+        mvc.perform(put(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("path", "../Dockerfile", "content", "FROM scratch"))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(path).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of("path", "docker-compose.yml", "content", "services: {}"))))
+                .andExpect(status().isBadRequest());
+
+        Path source = Files.createTempDirectory(dataDir, "build-file-overlay-");
+        Files.writeString(source.resolve("index.html"), "<h1>test</h1>");
+        assertThat(fileEditor.applyOverrides(appId, source)).isEqualTo(1);
+        var detected = projectDetector.detect(source, null);
+        assertThat(detected.source()).isEqualTo("PLATFORM_YML");
+        assertThat(detected.outputDirectory()).isEqualTo(".");
+
+        mvc.perform(delete(path).session(session).with(csrf()).param("path", "platform.yml"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(path).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.files").isEmpty());
+    }
+
+    @Test
+    @Order(14)
     void removedEditorApiReturnsNotFound() throws Exception {
         mvc.perform(get("/api/applications/" + appId + "/workspace").session(session))
                 .andExpect(status().isNotFound());
@@ -419,7 +498,7 @@ class PlatformIntegrationTest {
     }
 
     @Test
-    @Order(14)
+    @Order(15)
     void publishesRunningApplicationsLocalNamesWithMdns() throws Exception {
         // Running (#5) with devstick.local from the previous test; site.example.com is not a .local name.
         awaitMdns("devstick.local\n");
@@ -439,7 +518,7 @@ class PlatformIntegrationTest {
     }
 
     @Test
-    @Order(15)
+    @Order(16)
     void persistsCacheBypassOnDeployAndRedeploy() throws Exception {
         JsonNode app = json(mvc.perform(post("/api/applications").session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of("name", "Cache test", "repository", "file://" + repo, "branch", "main", "deployNow", false))))
@@ -463,7 +542,7 @@ class PlatformIntegrationTest {
     }
 
     @Test
-    @Order(16)
+    @Order(17)
     void clearsBuildCacheOnlyForAuthenticatedRequestsWithCsrf() throws Exception {
         String path = "/api/platform/build-cache/clear";
         mvc.perform(post(path).with(csrf())).andExpect(status().isUnauthorized());

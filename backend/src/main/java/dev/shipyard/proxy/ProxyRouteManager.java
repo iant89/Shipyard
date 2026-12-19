@@ -50,6 +50,10 @@ public class ProxyRouteManager {
         return repo.findByApplication(applicationId);
     }
 
+    public Optional<ProxyRoute> routeById(String id) {
+        return repo.findById(id);
+    }
+
     public Optional<ProxyRoute> route(String hostname) {
         return repo.findByHostname(hostname.toLowerCase(Locale.ROOT));
     }

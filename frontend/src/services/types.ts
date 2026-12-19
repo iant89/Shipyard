@@ -102,6 +102,30 @@ export interface ServiceConfig {
   restartCount: number;
 }
 
+/** A supported build/startup file from Git, optionally replaced by a local Shipyard override. */
+export interface BuildFileView {
+  /** Relative to the application's configured root directory. */
+  path: string;
+  content: string;
+  inRepository: boolean;
+  overridden: boolean;
+  editable: boolean;
+  updatedAt: string | null;
+  message: string | null;
+}
+
+export interface BuildFilesWorkspace {
+  rootDirectory: string;
+  branch: string;
+  commitSha: string;
+  files: BuildFileView[];
+}
+
+export interface BuildFileSaveResult {
+  path: string;
+  updatedAt: string;
+}
+
 export interface Domain {
   id: string;
   applicationId: string;
@@ -286,6 +310,20 @@ export interface AuthStatus {
   setupRequired: boolean;
   authenticated: boolean;
   username: string | null;
+  passkeysEnabled: boolean;
+}
+
+export interface PasskeySummary {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** WebAuthn request options from the server; binary fields are Base64URL strings until decoded in the browser. */
+export interface PasskeyCeremonyOptions {
+  challengeId: string;
+  options: { publicKey: Record<string, unknown> };
 }
 
 export interface PlatformEvent {
@@ -479,6 +517,7 @@ export interface ProxyRouteView {
   id: string;
   hostname: string;
   upstream: string | null;
+  upstreamPort: number | null;
   protocol: string;
   applicationId: string;
   application: string | null;

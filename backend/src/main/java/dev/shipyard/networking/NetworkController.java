@@ -30,6 +30,7 @@ public class NetworkController {
     public record IdentityRequest(String hostname) {}
     public record HostnameRequest(String hostname, Boolean enabled) {}
     public record HostnameCheck(String hostname) {}
+    public record ProxyRoutePortRequest(Integer upstreamPort) {}
     public record DnsRecordView(String id, String hostname, String type, String value, String application, String applicationId,
                                 String status, String detail, boolean managed, String provider, String updatedAt) {}
 
@@ -226,6 +227,12 @@ public class NetworkController {
         networking.reconcileProxy();
         events.publish(EventTypes.NETWORK_STATUS_CHANGED, null, null, Map.of("reason", "proxy"));
         return proxy();
+    }
+
+    @PutMapping("/api/network/proxy/routes/{routeId}")
+    Map<String, Object> updateProxyRoutePort(@PathVariable String routeId, @RequestBody ProxyRoutePortRequest req) {
+        ProxyRoute route = networking.updateUpstreamPort(routeId, req.upstreamPort());
+        return routeView(route, applications.get(route.applicationId()).name());
     }
 
     @PostMapping("/api/network/reconcile")
