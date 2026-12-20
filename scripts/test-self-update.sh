@@ -9,7 +9,8 @@ set -uo pipefail
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 failures=0
 
-# Prints "checkout image running db-at-last-start state compose-ports" (db lines joined with +) after running one scenario.
+# Prints "checkout image running db-at-last-start state compose-ports" (db lines joined with +) after running one
+# scenario, and on the next line the update's status message.
 scenario() {
   local W; W="$(mktemp -d)"
   export FAKE="$W/fake"; mkdir -p "$FAKE" "$W/bin"
@@ -46,6 +47,10 @@ D
     conflict) sed -i 's/8080:8080/9090:8080/' "$W/inst/docker-compose.yml"
               sed -i 's/8080:8080/7070:8080/' "$W/origin/docker-compose.yml"; g "$W/origin" commit -qam four ;;
     selfmod) echo 'echo MODIFIED-SCRIPT-RAN' >> "$W/origin/scripts/self-update.sh"; g "$W/origin" commit -qam selfmod ;;
+    untracked) echo mine > "$W/inst/three" ;;   # blocks the file the update adds
+    locked) touch "$W/inst/.git/index.lock" ;;
+    lockeddirty) sed -i 's/8080:8080/9090:8080/' "$W/inst/docker-compose.yml"
+                 touch "$W/inst/.git/index.lock" ;;
   esac
   (cd "$W/inst" && SHIPYARD_UPDATE_HEALTH_TIMEOUT=6 PATH="$W/bin:$PATH" bash scripts/self-update.sh $target > "$W/out" 2>&1)
   msg() { [[ -s "$1" ]] && git -C "$W/origin" log -1 --format=%s "$(cat "$1")" || echo none; }
@@ -53,13 +58,23 @@ D
     "$(msg "$FAKE/img_latest")" "$(msg "$FAKE/running")" "$( [[ -f "$FAKE/db_at_start" ]] && paste -sd+ "$FAKE/db_at_start" || echo none)" \
     "$(sed -n 's/.*"state":"\([A-Z_]*\)".*/\1/p' "$W/inst/.data/platform-update/status.json")" \
     "$(sed -n 's/.*ports: "\([0-9]*\):.*/\1/p' "$W/inst/docker-compose.yml")$(grep -q MODIFIED-SCRIPT-RAN "$W/out" && echo ' ran-modified-script')"
+  sed -n 's/.*"message":"\([^"]*\)".*/\1/p' "$W/inst/.data/platform-update/status.json"
   rm -rf "$W"
   unset FAKE_BUILD_FAIL FAKE_UNHEALTHY
 }
 
-expect() { # scenario expected
-  local got; got="$(scenario "$1")"
-  if [[ "$got" == "$2" ]]; then echo "ok   $1"; else echo "FAIL $1: expected '$2', got '$got'"; failures=$((failures + 1)); fi
+expect() { # scenario expected [status-message-needle]
+  local out got msg
+  out="$(scenario "$1")"
+  got="${out%%$'\n'*}"
+  msg="${out#*$'\n'}"
+  if [[ "$got" != "$2" ]]; then
+    echo "FAIL $1: expected '$2', got '$got'"; failures=$((failures + 1))
+  elif [[ -n "${3:-}" && "$msg" != *"$3"* ]]; then
+    echo "FAIL $1: message '$msg' does not contain '$3'"; failures=$((failures + 1))
+  else
+    echo "ok   $1"
+  fi
 }
 
 #      scenario   checkout image running db-at-start state       ports
@@ -68,7 +83,10 @@ expect middle    "two two two original SUCCEEDED 8080"
 expect buildfail "one one one none FAILED 8080"
 expect unhealthy "one one one original ROLLED_BACK 8080"   # rolled back with the database as it was
 expect localedit "three three three original SUCCEEDED 9090"
-expect conflict  "one one one none FAILED 9090"
+expect conflict  "one one one none FAILED 9090" "conflict with the update (docker-compose.yml)"
 expect selfmod   "selfmod selfmod selfmod original SUCCEEDED 8080"
+expect untracked "one one one none FAILED 8080" "would be overwritten by the update (three)"
+expect locked    "one one one none FAILED 8080" "Could not fast-forward"
+expect lockeddirty "one one one none FAILED 9090" "Could not set the local changes"
 
 [[ $failures -eq 0 ]] && echo "All self-update scenarios passed." || { echo "$failures scenario(s) failed."; exit 1; }
