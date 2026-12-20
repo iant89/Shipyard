@@ -7,11 +7,11 @@
 # clicks Update (Settings → Shipyard updates); it can also be run on the host.
 #
 # Steps: fetch, fast-forward the checkout (local edits such as port changes are
-# kept; untracked files are never overwritten and stop the update if they clash),
-# build the new image while the old version keeps running, back up the database,
-# restart, and wait for the health check. If the build fails nothing is
-# restarted; if the new version is not healthy, the previous image, database and
-# checkout are restored.
+# kept; untracked files in the way are moved to platform-update/displaced and
+# put back if the update does not succeed), build the new image while the old
+# version keeps running, back up the database, restart, and wait for the health
+# check. If the build fails nothing is restarted; if the new version is not
+# healthy, the previous image, database and checkout are restored.
 #
 # Progress goes to <state dir>/update.log and the outcome to <state dir>/status.json,
 # where <state dir> is $SHIPYARD_UPDATE_STATE_DIR or <host data dir>/platform-update.
@@ -62,9 +62,31 @@ status() { # state message [finished]
   mv "$tmp" "$STATE_DIR/status.json"
 }
 finish() { # state message
+  [[ "$1" == SUCCEEDED ]] || restore_displaced
   log "$2"
   status "$1" "$2" done
   exit "$([[ $1 == SUCCEEDED ]] && echo 0 || echo 1)"
+}
+
+# Puts back the untracked files that were moved aside for the update. Runs from
+# finish unless the update succeeded: then the checkout is as it was.
+restore_displaced() {
+  [[ -n "${moved_files:-}" ]] || return 0
+  log "Restoring untracked files from $displaced"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    if [[ ! -e "$displaced/$f" ]]; then
+      continue
+    fi
+    if [[ -e "$ROOT/$f" ]]; then
+      log "$f is in the way again; keeping the copy in $displaced"
+    elif mkdir -p "$ROOT/$(dirname "$f")" && mv "$displaced/$f" "$ROOT/$f" >>"$LOG" 2>&1; then
+      log "Restored $f"
+    else
+      log "Could not restore $f from $displaced"
+    fi
+  done <<< "$moved_files"
+  return 0
 }
 
 container() { docker compose ps -q shipyard 2>/dev/null | head -n1; }
@@ -103,12 +125,30 @@ git merge-base --is-ancestor "$FROM" "$TO" \
 status RUNNING "Updating ${FROM:0:7} → ${TO:0:7}"
 log "Updating ${FROM:0:7} → ${TO:0:7} ($(git rev-list --count "$FROM..$TO") commits)"
 
-# Never overwrite untracked files (leftovers or local additions in the checkout):
-# git cannot bring them back and the update knows nothing about them.
-clashes="$(LC_ALL=C comm -12 \
+# Untracked files in the way of the update (leftovers or local additions in the
+# checkout) are moved to platform-update/displaced in the data directory: the
+# update must write the files it brings, git cannot restore untracked files, and
+# nothing is lost. finish puts them back unless the update succeeded. .env is
+# never moved: an update that would take the configuration stops instead.
+clash_list="$(LC_ALL=C comm -12 \
   <(git ls-files --others --exclude-standard | LC_ALL=C sort) \
-  <(git diff --no-renames --name-only --diff-filter=A "$FROM" "$TO" | LC_ALL=C sort) | paste -sd' ' -)"
-[[ -z "$clashes" ]] || finish FAILED "Untracked files in $ROOT would be overwritten by the update ($clashes); move or delete them and update again. Nothing was changed."
+  <(git diff --no-renames --name-only --diff-filter=A "$FROM" "$TO" | LC_ALL=C sort))"
+moved_files=""
+displaced=""
+if [[ -n "$clash_list" ]]; then
+  clashes="$(printf '%s\n' "$clash_list" | paste -sd' ' -)"
+  if printf '%s\n' "$clash_list" | grep -Fxq '.env'; then
+    finish FAILED "Untracked files in $ROOT would be overwritten by the update ($clashes); move or delete them and update again. Nothing was changed."
+  fi
+  displaced="$STATE_DIR/displaced/$(date -u +%Y%m%dT%H%M%S)"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    mkdir -p "$displaced/$(dirname "$f")" && mv "$ROOT/$f" "$displaced/$f" >>"$LOG" 2>&1 \
+      || finish FAILED "Could not move the untracked files in $ROOT out of the way of the update ($f); nothing was changed. See the log."
+    moved_files="${moved_files}${moved_files:+$'\n'}$f"
+  done <<< "$clash_list"
+  log "Moved untracked files to $displaced: $clashes"
+fi
 
 # Fast-forward, keeping local edits (e.g. ports set by the installer). The edits
 # are stashed by hand instead of `git merge --autostash`, which older gits lack,
@@ -157,7 +197,11 @@ log "Starting Shipyard ${TO:0:7}"
 if [[ -f scripts/network.sh ]]; then (source scripts/network.sh && shipyard_ensure_network) >>"$LOG" 2>&1 || true; fi
 SHIPYARD_COMMIT="$TO" docker compose up -d >>"$LOG" 2>&1 || log "docker compose up reported an error"
 if wait_healthy; then
-  finish SUCCEEDED "Updated to ${TO:0:7}."
+  kept=""
+  if [[ -n "${moved_files:-}" ]]; then
+    kept=" The untracked files in the way ($clashes) were moved to platform-update/displaced in the data directory."
+  fi
+  finish SUCCEEDED "Updated to ${TO:0:7}.${kept}"
 fi
 
 log "Rolling back to ${FROM:0:7}"

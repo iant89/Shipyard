@@ -9,6 +9,14 @@ set -uo pipefail
 SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 failures=0
 
+# Where leftover untracked fixture files ended up: " displaced" (moved to
+# platform-update/displaced), " untracked" (still or back in the checkout).
+end_state() {
+  local w="$1"
+  if find "$w/.data/platform-update/displaced" -type f 2>/dev/null | grep -q .; then printf ' displaced'; fi
+  if [[ -n "$(cd "$w" && git ls-files --others --exclude-standard | grep -v -e '^\.env$' -e '^\.data/')" ]]; then printf ' untracked'; fi
+}
+
 # Prints "checkout image running db-at-last-start state compose-ports" (db lines joined with +) after running one
 # scenario, and on the next line the update's status message.
 scenario() {
@@ -47,7 +55,9 @@ D
     conflict) sed -i 's/8080:8080/9090:8080/' "$W/inst/docker-compose.yml"
               sed -i 's/8080:8080/7070:8080/' "$W/origin/docker-compose.yml"; g "$W/origin" commit -qam four ;;
     selfmod) echo 'echo MODIFIED-SCRIPT-RAN' >> "$W/origin/scripts/self-update.sh"; g "$W/origin" commit -qam selfmod ;;
-    untracked) echo mine > "$W/inst/three" ;;   # blocks the file the update adds
+    untracked) echo mine > "$W/inst/three" ;;   # untracked file in the way of a file the update adds
+    untrackedfail) export FAKE_BUILD_FAIL=1; echo mine > "$W/inst/three" ;;
+    untrackedenv) echo tracked > "$W/origin/.env"; g "$W/origin" add .env; g "$W/origin" commit -qm envfile ;;
     locked) touch "$W/inst/.git/index.lock" ;;
     lockeddirty) sed -i 's/8080:8080/9090:8080/' "$W/inst/docker-compose.yml"
                  touch "$W/inst/.git/index.lock" ;;
@@ -57,7 +67,7 @@ D
   printf '%s %s %s %s %s %s\n' "$(git -C "$W/origin" log -1 --format=%s "$(g "$W/inst" rev-parse HEAD)")" \
     "$(msg "$FAKE/img_latest")" "$(msg "$FAKE/running")" "$( [[ -f "$FAKE/db_at_start" ]] && paste -sd+ "$FAKE/db_at_start" || echo none)" \
     "$(sed -n 's/.*"state":"\([A-Z_]*\)".*/\1/p' "$W/inst/.data/platform-update/status.json")" \
-    "$(sed -n 's/.*ports: "\([0-9]*\):.*/\1/p' "$W/inst/docker-compose.yml")$(grep -q MODIFIED-SCRIPT-RAN "$W/out" && echo ' ran-modified-script')"
+    "$(sed -n 's/.*ports: "\([0-9]*\):.*/\1/p' "$W/inst/docker-compose.yml")$(grep -q MODIFIED-SCRIPT-RAN "$W/out" && echo ' ran-modified-script')$(end_state "$W/inst")"
   sed -n 's/.*"message":"\([^"]*\)".*/\1/p' "$W/inst/.data/platform-update/status.json"
   rm -rf "$W"
   unset FAKE_BUILD_FAIL FAKE_UNHEALTHY
@@ -85,7 +95,9 @@ expect unhealthy "one one one original ROLLED_BACK 8080"   # rolled back with th
 expect localedit "three three three original SUCCEEDED 9090"
 expect conflict  "one one one none FAILED 9090" "conflict with the update (docker-compose.yml)"
 expect selfmod   "selfmod selfmod selfmod original SUCCEEDED 8080"
-expect untracked "one one one none FAILED 8080" "would be overwritten by the update (three)"
+expect untracked "three three three original SUCCEEDED 8080 displaced" "were moved to platform-update/displaced"
+expect untrackedfail "one one one none FAILED 8080 untracked" "The build of"
+expect untrackedenv "one one one none FAILED 8080" "(.env)"
 expect locked    "one one one none FAILED 8080" "Could not fast-forward"
 expect lockeddirty "one one one none FAILED 9090" "Could not set the local changes"
 
