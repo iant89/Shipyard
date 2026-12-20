@@ -287,8 +287,10 @@ The update runs in a short-lived `shipyard-updater` container, using
 
 1. Fast-forwards the checkout to the chosen commit. Local edits, such as ports set by
    the installer, are kept. If they conflict with the update, it stops and changes
-   nothing. Untracked files are never overwritten: if the update would add a file
-   that already exists untracked in the checkout, the message lists those files.
+   nothing. Untracked files in the way of an update are never overwritten: they are
+   moved to `platform-update/displaced/` in the data directory, listed in the result,
+   and put back if the update does not succeed. `.env` is never moved; an update
+   that would take it stops instead.
 2. Builds the new image while the current version keeps running. If the build fails,
    nothing is restarted.
 3. Stops Shipyard, backs up `database/` to `platform-update/backup/` in the data
