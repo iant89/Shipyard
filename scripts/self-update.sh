@@ -7,10 +7,11 @@
 # clicks Update (Settings → Shipyard updates); it can also be run on the host.
 #
 # Steps: fetch, fast-forward the checkout (local edits such as port changes are
-# kept), build the new image while the old version keeps running, back up the
-# database, restart, and wait for the health check. If the build fails nothing
-# is restarted; if the new version is not healthy, the previous image, database
-# and checkout are restored.
+# kept; untracked files are never overwritten and stop the update if they clash),
+# build the new image while the old version keeps running, back up the database,
+# restart, and wait for the health check. If the build fails nothing is
+# restarted; if the new version is not healthy, the previous image, database and
+# checkout are restored.
 #
 # Progress goes to <state dir>/update.log and the outcome to <state dir>/status.json,
 # where <state dir> is $SHIPYARD_UPDATE_STATE_DIR or <host data dir>/platform-update.
@@ -102,12 +103,36 @@ git merge-base --is-ancestor "$FROM" "$TO" \
 status RUNNING "Updating ${FROM:0:7} → ${TO:0:7}"
 log "Updating ${FROM:0:7} → ${TO:0:7} ($(git rev-list --count "$FROM..$TO") commits)"
 
-# Fast-forward, keeping local edits (e.g. ports set by the installer).
-if ! git merge --quiet --ff-only --autostash "$TO" >>"$LOG" 2>&1 || [[ -n "$(git diff --name-only --diff-filter=U)" ]]; then
+# Never overwrite untracked files (leftovers or local additions in the checkout):
+# git cannot bring them back and the update knows nothing about them.
+clashes="$(LC_ALL=C comm -12 \
+  <(git ls-files --others --exclude-standard | LC_ALL=C sort) \
+  <(git diff --no-renames --name-only --diff-filter=A "$FROM" "$TO" | LC_ALL=C sort) | paste -sd' ' -)"
+[[ -z "$clashes" ]] || finish FAILED "Untracked files in $ROOT would be overwritten by the update ($clashes); move or delete them and update again. Nothing was changed."
+
+# Fast-forward, keeping local edits (e.g. ports set by the installer). The edits
+# are stashed by hand instead of `git merge --autostash`, which older gits lack,
+# and reapplied on top of the new commit.
+STASHED=""
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  git stash push --quiet --message "shipyard self-update $FROM" >>"$LOG" 2>&1 \
+    || finish FAILED "Could not set the local changes in $ROOT aside; see the log. Nothing was changed."
+  STASHED=1
+fi
+if ! merge_out="$(git merge --quiet --ff-only "$TO" 2>&1)"; then
+  printf '%s\n' "$merge_out" >>"$LOG"
+  [[ -n "$STASHED" ]] && { git stash pop --quiet >>"$LOG" 2>&1 || true; }
+  finish FAILED "Could not fast-forward $ROOT to ${TO:0:7}${merge_out:+ (${merge_out%%$'\n'*})}; nothing was changed. See the log."
+fi
+[[ -n "$merge_out" ]] && printf '%s\n' "$merge_out" >>"$LOG"
+if [[ -n "$STASHED" ]] && ! git stash pop --quiet >>"$LOG" 2>&1; then
   conflicts="$(git diff --name-only --diff-filter=U | paste -sd' ' -)"
   git reset --quiet --hard "$FROM" >>"$LOG" 2>&1 || true
   git stash pop --quiet >>"$LOG" 2>&1 || true
-  finish FAILED "Local changes in $ROOT conflict with the update${conflicts:+ ($conflicts)}; nothing was changed."
+  if [[ -n "$conflicts" ]]; then
+    finish FAILED "Local changes in $ROOT conflict with the update ($conflicts); nothing was changed."
+  fi
+  finish FAILED "Could not reapply the local changes in $ROOT to ${TO:0:7}; the checkout is back at ${FROM:0:7} and the changes are saved in the stash. See the log."
 fi
 revert_checkout() { git reset --quiet --keep "$FROM" >>"$LOG" 2>&1 || log "Could not move the checkout back to ${FROM:0:7}"; }
 
