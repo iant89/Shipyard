@@ -40,10 +40,12 @@ class CaddyConfigGeneratorTest {
         assertThat(cfg).contains("http://updating.example.com {")
                 .contains("header Content-Type \"text/html; charset=utf-8\"")
                 .contains("header Cache-Control \"no-store\"")
+                .contains("header X-Shipyard-Updating \"1\"")
                 .contains("respond \"<!doctype html>")
-                .contains("<h1>We'll be back shortly</h1>")
-                .contains("This application is currently being updated, please try again in a few minutes.")
-                .contains(" 503");
+                .contains("This application is updating, please wait!")
+                .contains("This page will automatically reload the application when it&#8217;s finished.")
+                .contains("var CYCLE = 30")
+                .contains("</html>\" 503");
     }
 
     @Test
