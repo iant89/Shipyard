@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang='en'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<meta name='robots' content='noindex,nofollow'>
+<title>System update in progress</title>
+<noscript><meta http-equiv='refresh' content='30'></noscript>
+<style>
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 28px 18px;
+    background: #c6dcf3;
+    background-image:
+      radial-gradient(1100px 520px at 12% -10%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 60%),
+      radial-gradient(900px 520px at 108% 112%, rgba(255, 255, 255, .45), rgba(255, 255, 255, 0) 60%);
+    color: #14263f;
+    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+  .blob {
+    position: fixed;
+    border-radius: 46% 54% 58% 42% / 52% 44% 56% 48%;
+    background: rgba(255, 255, 255, .32);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .blob-1 { width: 46vw; height: 46vw; top: -16vw; right: -12vw; }
+  .blob-2 { width: 38vw; height: 38vw; bottom: -14vw; left: -10vw; background: rgba(255, 255, 255, .22); }
+  .card {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 1080px;
+    display: flex;
+    align-items: stretch;
+    background: #ffffff;
+    border-radius: 26px;
+    overflow: hidden;
+    box-shadow: 0 26px 70px rgba(16, 42, 82, .22);
+  }
+  .panel {
+    flex: 1 1 44%;
+    padding: 58px 52px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-width: 0;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 15px;
+    border-radius: 999px;
+    background: #eaf2fe;
+    color: #1c5fd4;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    text-transform: uppercase;
+    margin-bottom: 22px;
+  }
+  .badge .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2f7df6;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .title {
+    margin: 0 0 18px;
+    font-size: clamp(38px, 5vw, 52px);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: 1px;
+    display: flex;
+    flex-direction: column;
+  }
+  .title-1 { color: #14263f; }
+  .title-2 { color: #2f7df6; }
+  .lead {
+    margin: 0 0 10px;
+    font-size: 19px;
+    font-weight: 700;
+    color: #1d3554;
+  }
+  .sub {
+    margin: 0 0 26px;
+    font-size: 15.5px;
+    color: #5b6b80;
+    max-width: 40ch;
+  }
+  .status-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 30px;
+    min-height: 24px;
+  }
+  .spinner {
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    border: 3px solid #d3e2f6;
+    border-top-color: #2f7df6;
+    animation: spin 1s linear infinite;
+    flex: none;
+  }
+  .status-text {
+    font-size: 14px;
+    font-weight: 600;
+    color: #3c5a80;
+  }
+  .btn {
+    appearance: none;
+    border: 0;
+    cursor: pointer;
+    padding: 13px 30px;
+    border-radius: 999px;
+    background: #16283f;
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .3px;
+    font-family: inherit;
+    transition: background .15s ease, transform .15s ease;
+  }
+  .btn:hover { background: #24405f; transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn:focus-visible { outline: 3px solid #2f7df6; outline-offset: 3px; }
+  .btn:disabled { opacity: .55; cursor: default; transform: none; }
+  .art {
+    flex: 1 1 56%;
+    background: #eef4fc;
+    display: flex;
+    align-items: center;
+    padding: 18px 10px;
+    min-width: 0;
+  }
+  .art-svg { width: 100%; height: auto; display: block; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.75); } }
+  @keyframes bob { from { transform: translateY(0); } to { transform: translateY(-7px); } }
+
+  .gear-big { transform-origin: 268px 216px; animation: spin 26s linear infinite; }
+  .gear-small { transform-origin: 320px 188px; animation: spin 16s linear infinite reverse; }
+  .clock-second { transform-origin: 168px 112px; animation: spin 60s linear infinite; }
+  .bobber { animation: bob 2.6s ease-in-out infinite alternate; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gear-big, .gear-small, .clock-second, .bobber, .spinner, .badge .dot { animation: none !important; }
+    .btn { transition: none; }
+  }
+  @media (max-width: 860px) {
+    .card { flex-direction: column; border-radius: 20px; }
+    .panel { padding: 42px 30px 26px; }
+    .art { padding: 0 8px 18px; }
+    .sub { max-width: none; }
+    body { padding: 16px 12px; }
+  }
+</style>
+</head>
+<body>
+<div class='blob blob-1'></div>
+<div class='blob blob-2'></div>
+
+<main class='card'>
+  <section class='panel'>
+    <p class='badge'><span class='dot'></span> System update</p>
+    <h1 class='title'><span class='title-1'>SYSTEM</span><span class='title-2'>UPDATE</span></h1>
+    <p class='lead'>This application is updating, please wait!</p>
+    <p class='sub'>This page will automatically reload the application when it&#8217;s finished.</p>
+    <p class='status-row'>
+      <span class='spinner' aria-hidden='true'></span>
+      <span class='status-text' id='status-text' role='status' aria-live='polite'>Next automatic check in 30 seconds</span>
+    </p>
+    <button class='btn' id='check-now' type='button'>Check now</button>
+  </section>
+
+  <section class='art'>
+    <svg class='art-svg' viewBox='0 0 620 460' aria-hidden='true'>
+      <defs>
+        <path id='leaf' d='M0 0c-4-17 0-32 9-45 4 14 3 32-3 45z'></path>
+      </defs>
+
+      <!-- soft backdrop -->
+      <rect x='130' y='94' width='468' height='290' rx='30' fill='#d3e2f4'></rect>
+      <rect x='118' y='82' width='468' height='290' rx='30' fill='#e2edfb'></rect>
+
+      <!-- background chevrons -->
+      <g stroke='#d7e3f2' stroke-width='11' stroke-linecap='round' stroke-linejoin='round' fill='none'>
+        <path d='M580 268l19-19 19 19'></path>
+        <path d='M580 316l19-19 19 19'></path>
+      </g>
+
+      <!-- browser window -->
+      <rect x='140' y='104' width='430' height='250' rx='16' fill='#ffffff' stroke='#d9e4f2' stroke-width='2'></rect>
+      <path d='M140 120a16 16 0 0 1 16-16h398a16 16 0 0 1 16 16v22H140z' fill='#f7fafd'></path>
+      <line x1='140' y1='142' x2='570' y2='142' stroke='#e4ecf6' stroke-width='2'></line>
+      <circle cx='164' cy='123' r='5' fill='#cfdbe9'></circle>
+      <circle cx='182' cy='123' r='5' fill='#cfdbe9'></circle>
+      <circle cx='200' cy='123' r='5' fill='#cfdbe9'></circle>
+      <rect x='222' y='115' width='196' height='16' rx='8' fill='#e9f0f8'></rect>
+      <circle cx='524' cy='123' r='4.5' fill='#cfdbe9'></circle>
+      <circle cx='542' cy='123' r='4.5' fill='#cfdbe9'></circle>
+      <rect x='152' y='152' width='406' height='188' rx='12' fill='#2f7df6'></rect>
+
+      <!-- gears -->
+      <g class='gear-big' fill='#ffffff'>
+        <circle cx='268' cy='216' r='23'></circle>
+        <rect x='262' y='183' width='12' height='11' rx='3'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(45 268 216)'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(90 268 216)'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(135 268 216)'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(180 268 216)'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(225 268 216)'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(270 268 216)'></rect>
+        <rect x='262' y='183' width='12' height='11' rx='3' transform='rotate(315 268 216)'></rect>
+      </g>
+      <circle cx='268' cy='216' r='8' fill='#2f7df6'></circle>
+      <g class='gear-small' fill='#ffffff'>
+        <circle cx='320' cy='188' r='14'></circle>
+        <rect x='315' y='166' width='10' height='9' rx='3'></rect>
+        <rect x='315' y='166' width='10' height='9' rx='3' transform='rotate(60 320 188)'></rect>
+        <rect x='315' y='166' width='10' height='9' rx='3' transform='rotate(120 320 188)'></rect>
+        <rect x='315' y='166' width='10' height='9' rx='3' transform='rotate(180 320 188)'></rect>
+        <rect x='315' y='166' width='10' height='9' rx='3' transform='rotate(240 320 188)'></rect>
+        <rect x='315' y='166' width='10' height='9' rx='3' transform='rotate(300 320 188)'></rect>
+      </g>
+      <circle cx='320' cy='188' r='5' fill='#2f7df6'></circle>
+
+      <!-- updating text and progress -->
+      <text x='362' y='210' fill='#ffffff' font-size='15' font-weight='700' letter-spacing='2.2'>UPDATING&#8230;</text>
+      <rect x='362' y='226' width='170' height='12' rx='6' fill='#ffffff' fill-opacity='.34'></rect>
+      <rect id='art-bar-fill' x='362' y='226' width='0' height='12' rx='6' fill='#12243d'></rect>
+      <text id='art-pct' x='532' y='264' fill='#ffffff' font-size='14' font-weight='700' text-anchor='end'>0%</text>
+
+      <!-- floating accent -->
+      <rect x='452' y='62' width='17' height='17' rx='5' fill='#ffffff' opacity='.9'></rect>
+      <circle cx='482' cy='70' r='5' fill='#ffffff' opacity='.9'></circle>
+
+      <!-- clock -->
+      <rect x='163' y='73' width='10' height='9' rx='3' fill='#2f7df6'></rect>
+      <rect x='196' y='103' width='8' height='8' rx='2.5' fill='#2f7df6'></rect>
+      <circle cx='168' cy='112' r='30' fill='#ffffff' stroke='#2f7df6' stroke-width='7'></circle>
+      <g stroke='#9db8dd' stroke-width='2.5' stroke-linecap='round'>
+        <line x1='168' y1='90' x2='168' y2='95'></line>
+        <line x1='168' y1='129' x2='168' y2='134'></line>
+        <line x1='146' y1='112' x2='151' y2='112'></line>
+        <line x1='185' y1='112' x2='190' y2='112'></line>
+      </g>
+      <line x1='168' y1='112' x2='157' y2='105' stroke='#12243d' stroke-width='4' stroke-linecap='round'></line>
+      <line x1='168' y1='112' x2='182' y2='99' stroke='#12243d' stroke-width='3.5' stroke-linecap='round'></line>
+      <line class='clock-second' x1='168' y1='117' x2='168' y2='92' stroke='#2f7df6' stroke-width='2' stroke-linecap='round'></line>
+      <circle cx='168' cy='112' r='3' fill='#12243d'></circle>
+
+      <!-- cloud with sync arrows -->
+      <g class='bobber'>
+        <g transform='translate(0 4)' fill='#d3e2f4'>
+          <circle cx='505' cy='72' r='15'></circle>
+          <circle cx='530' cy='63' r='21'></circle>
+          <circle cx='553' cy='74' r='15'></circle>
+          <rect x='505' y='72' width='48' height='18' rx='9'></rect>
+        </g>
+        <g fill='#ffffff'>
+          <circle cx='505' cy='72' r='15'></circle>
+          <circle cx='530' cy='63' r='21'></circle>
+          <circle cx='553' cy='74' r='15'></circle>
+          <rect x='505' y='72' width='48' height='18' rx='9'></rect>
+        </g>
+        <path d='M515 100h11v11h8l-13.5 14-13.5-14h8z' fill='#2f7df6'></path>
+        <path d='M552 126l13.5-14-13.5-14v11h-11v6h11z' fill='#b9c6d8'></path>
+      </g>
+
+      <!-- person with wrench -->
+      <ellipse cx='239' cy='412' rx='50' ry='8' fill='#d3e2f4'></ellipse>
+      <g transform='translate(287 257) rotate(-45)'>
+        <rect x='-35' y='-6.5' width='72' height='13' rx='6.5' fill='#e7edf5' stroke='#a8bcd2' stroke-width='2'></rect>
+        <circle cx='38' cy='0' r='14' fill='#e7edf5' stroke='#a8bcd2' stroke-width='2'></circle>
+        <circle cx='38' cy='0' r='6.5' fill='#2f7df6'></circle>
+      </g>
+      <rect x='218' y='352' width='14' height='52' rx='7' fill='#1c3f6e'></rect>
+      <rect x='238' y='352' width='14' height='52' rx='7' fill='#1c3f6e'></rect>
+      <ellipse cx='222' cy='405' rx='11' ry='5.5' fill='#12263e'></ellipse>
+      <ellipse cx='246' cy='405' rx='11' ry='5.5' fill='#12263e'></ellipse>
+      <rect x='212' y='298' width='52' height='62' rx='15' fill='#2456a0'></rect>
+      <path d='M231 298l7 13 7-13z' fill='#ffffff'></path>
+      <rect x='-6' y='-15' width='13' height='31' rx='6.5' transform='translate(258 293) rotate(-22)' fill='#2456a0'></rect>
+      <rect x='232' y='292' width='12' height='12' fill='#f2c9a8'></rect>
+      <circle cx='238' cy='284' r='15' fill='#f2c9a8'></circle>
+      <path d='M223 286a15 15 0 0 1 30 0v-3c0-8-6-13-15-13s-15 5-15 13z' fill='#17324e'></path>
+      <circle cx='263' cy='281' r='8.5' fill='#f2c9a8'></circle>
+
+      <!-- plants -->
+      <g transform='translate(170 372)'>
+        <g fill='#4b82d4'>
+          <use href='#leaf' transform='rotate(-26)'></use>
+          <use href='#leaf' transform='rotate(-9)'></use>
+          <use href='#leaf' transform='rotate(8)'></use>
+        </g>
+        <g fill='#6f9fe0'>
+          <use href='#leaf' transform='rotate(-17)'></use>
+          <use href='#leaf' transform='rotate(1)'></use>
+          <use href='#leaf' transform='rotate(19)'></use>
+        </g>
+      </g>
+      <rect x='147' y='370' width='47' height='11' rx='4.5' fill='#2456a0'></rect>
+      <path d='M152 381h36l-4 28h-28z' fill='#1c3f6e'></path>
+
+      <g transform='translate(566 388) scale(.8)'>
+        <g fill='#4b82d4'>
+          <use href='#leaf' transform='rotate(-22)'></use>
+          <use href='#leaf' transform='rotate(6)'></use>
+        </g>
+        <g fill='#6f9fe0'>
+          <use href='#leaf' transform='rotate(-8)'></use>
+          <use href='#leaf' transform='rotate(20)'></use>
+        </g>
+      </g>
+      <rect x='546' y='386' width='40' height='9' rx='4' fill='#2456a0'></rect>
+      <path d='M550 395h32l-3 23h-26z' fill='#1c3f6e'></path>
+    </svg>
+  </section>
+</main>
+
+<script>
+(function () {
+  var CYCLE = 30;
+  var BAR_WIDTH = 170;
+  var timer = null;
+  var left = CYCLE;
+  var checking = false;
+  var finished = false;
+  var statusText = document.getElementById('status-text');
+  var bar = document.getElementById('art-bar-fill');
+  var pct = document.getElementById('art-pct');
+  var button = document.getElementById('check-now');
+
+  function paint() {
+    var progress = Math.round(((CYCLE - left) / CYCLE) * 100);
+    if (bar) bar.setAttribute('width', String((BAR_WIDTH * progress) / 100));
+    if (pct) pct.textContent = progress + '%';
+    if (statusText && !checking) {
+      statusText.textContent = 'Next automatic check in ' + left + (left === 1 ? ' second' : ' seconds');
+    }
+  }
+
+  function finish() {
+    finished = true;
+    checking = false;
+    if (timer) window.clearInterval(timer);
+    if (statusText) statusText.textContent = 'The update has finished. Reloading the application...';
+    if (bar) bar.setAttribute('width', String(BAR_WIDTH));
+    if (pct) pct.textContent = '100%';
+    if (button) button.disabled = true;
+    window.location.reload();
+  }
+
+  function check() {
+    if (finished || checking) return;
+    checking = true;
+    if (statusText) statusText.textContent = 'Checking for updates...';
+    fetch(window.location.href, { cache: 'no-store' }).then(function (res) {
+      var updated = res.status !== 503 || !res.headers.get('x-shipyard-updating');
+      if (updated) {
+        finish();
+      } else {
+        checking = false;
+        left = CYCLE;
+        paint();
+      }
+    }).catch(function () {
+      checking = false;
+      left = CYCLE;
+      paint();
+    });
+  }
+
+  if (button) {
+    button.addEventListener('click', function () {
+      if (finished || checking) return;
+      left = 0;
+      check();
+    });
+  }
+
+  timer = window.setInterval(function () {
+    if (finished) return;
+    left -= 1;
+    if (left <= 0) {
+      left = 0;
+      check();
+      left = CYCLE;
+    }
+    paint();
+  }, 1000);
+
+  paint();
+})();
+</script>
+</body>
+</html>

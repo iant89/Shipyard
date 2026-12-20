@@ -37,7 +37,9 @@ class CaddyManagerTest {
         String config = manager.render();
 
         assertThat(config).contains("http://demo.example.com {")
-                .contains("This application is currently being updated, please try again in a few minutes.")
+                .contains("This application is updating, please wait!")
+                .contains("This page will automatically reload the application when it&#8217;s finished.")
+                .contains("header X-Shipyard-Updating \"1\"")
                 .contains("header Content-Type \"text/html; charset=utf-8\"")
                 .contains(" 503")
                 .doesNotContain("Application has not been deployed yet");
